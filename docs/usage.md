@@ -55,6 +55,7 @@ dspark-metal --target-model mlx-community/Qwen3-8B-bf16 \
 | `--verify-chunk-size` | 4 | chunk size for `lazy-logits` |
 | `--draft-quant-bits` | off | quantize the draft at load time (8 recommended; 4 supported) |
 | `--draft-quant-group-size` | 64 | quantization group size |
+| `--think` | off | enable Qwen3 thinking mode in the chat template. Off by default: the released drafts were trained non-thinking, and `<think>` traces roughly halve τ (measured 6.41 → 3.93, 84 → 51 tok/s on 8B + q8; see README "Thinking mode") |
 | `--draft-attention-mask` | `auto` | accepted for compatibility; DSpark draft attention is always bidirectional |
 | `--warmup-runs` / `--warmup-max-new-tokens` | 0 / `--max-new-tokens` | warm kernels before the measured run |
 | `--stream` | off | print text as verified tokens commit |
@@ -75,7 +76,8 @@ dspark-metal-chat --target-model ... --draft-model ... --stream --show-stats
 
 Flags: `--target-model`, `--draft-model`, `--max-new-tokens`,
 `--temperature`, `--seed`, `--speculative-tokens`, `--confidence-threshold`,
-`--verify-mode`, `--verify-chunk-size` (same semantics as above), plus
+`--verify-mode`, `--verify-chunk-size`, `--draft-quant-bits`,
+`--draft-quant-group-size`, `--think` (same semantics as above), plus
 `--max-turns` (history window, default 6), `--stream`, and `--show-stats`
 (per-reply tok/s and τ).
 
@@ -151,6 +153,7 @@ result = gen.generate(
     verify_chunk_size=4,
     seed=None,                 # None -> generator seed state
     profile=False,
+    enable_thinking=False,     # Qwen3 thinking mode; halves tau (README "Thinking mode")
 )
 result.text              # decoded generation
 result.generated_tokens  # token ids (generation only)

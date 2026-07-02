@@ -12,10 +12,19 @@ tapped from the target's own layers and proposes a whole block (7 tokens) per
 round; the target verifies the block in a single forward pass and every
 accepted token is guaranteed to follow the target's distribution.
 
+![baseline vs dspark side-by-side demo](docs/assets/demo.gif)
+
+*Qwen3-8B bf16 on an M4 Max, greedy, same prompt: stock mlx-lm (left) vs
+dspark with a q8 draft (right) — 2.46x on this math prompt (τ 6.4);
+long-form prose runs 1.4–1.7x. Regenerate with
+`uv run --with pillow python scripts/make_demo_gif.py`.*
+
 ## Why this port
 
 Several MLX ports of DSpark appeared within days of the DeepSpec release. This
-one is built around evidence rather than speed claims alone:
+one is built around evidence rather than speed claims alone — every headline
+claim maps to a committed report and a reproduction command in
+[PROOF.md](PROOF.md):
 
 - **Token-exact validation against DeepSeek's reference implementation.** A
   golden-trace harness drives the actual DeepSpec PyTorch code and this MLX
@@ -49,9 +58,22 @@ uv add dspark-metal
 pip install dspark-metal
 
 # from source
-git clone <repo-url> && cd dspark-metal
+git clone https://github.com/stefanopineda/dspark-metal && cd dspark-metal
 uv sync
 ```
+
+### Which config for your Mac
+
+Peak RAM is measured on the benchmark runs (32k-token contexts unless noted);
+smaller contexts use less. Speedups are the non-degenerate steady state — see
+the benchmark caveat below.
+
+| unified memory | recommended config | peak RAM | expected speedup |
+|---|---|---:|---|
+| 16 GB | Qwen3-4B bf16 + q8 draft | ~11 GB (est., ≤4k ctx) | ~1.3–1.4x |
+| 32 GB | Qwen3-8B bf16 + q8 draft | 19–21 GB (27 GB at 32k) | 1.4–1.7x |
+| 48–64 GB+ | Qwen3-14B bf16 + q8 draft | 36–43 GB | ~1.5x |
+| any | 4-bit targets | — | **don't** — measured 0.84x, see below |
 
 ### Models
 
@@ -106,6 +128,23 @@ for event in gen.stream("Write a haiku about memory bandwidth."):
 Also included: `dspark-metal-chat` (interactive multi-turn chat) and
 `dspark-metal-bench` (the benchmark suite behind the numbers below). Full
 flag reference: [docs/usage.md](docs/usage.md).
+
+### Thinking mode (Qwen3): off by default, on purpose
+
+DeepSeek trained the released drafts on **non-thinking** data, so `<think>`
+traces are hard to draft and acceptance craters. Measured on this repo
+(Qwen3-8B bf16 + q8 draft, same math prompt, 512 tokens, temp 0):
+
+| chat template | τ (accepted length) | tokens/sec |
+|---|---:|---:|
+| non-thinking (default) | **6.41** | **83.8** |
+| thinking (`--think`) | 3.93 | 50.8 |
+
+`dspark-metal` therefore renders Qwen3's chat template with thinking
+disabled by default. Pass `--think` (CLI/chat) or `enable_thinking=True`
+(Python API) if you need reasoning traces and accept the slower drafting.
+DeepSeek's own guidance agrees: for thinking-mode targets, fine-tune the
+draft on thinking data (a planned follow-up; see the DeepSpec README note).
 
 ## Benchmarks
 

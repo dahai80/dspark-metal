@@ -25,7 +25,9 @@ class MLXTargetAdapter:
     def resolve_target_model_path(self, path_or_repo: str) -> Path:
         return resolve_model_path(path_or_repo)
 
-    def build_prompt(self, tokenizer, prompt_text: str) -> mx.array:
+    def build_prompt(
+        self, tokenizer, prompt_text: str, enable_thinking: bool = False
+    ) -> mx.array:
         raise NotImplementedError
 
     def stop_token_ids(self, tokenizer) -> set[int]:
@@ -91,14 +93,19 @@ class MLXTargetAdapter:
 class Qwen3TargetAdapter(MLXTargetAdapter):
     family = "qwen3"
 
-    def build_prompt(self, tokenizer, prompt_text: str) -> mx.array:
+    def build_prompt(
+        self, tokenizer, prompt_text: str, enable_thinking: bool = False
+    ) -> mx.array:
+        # Thinking defaults OFF: the released DSpark drafts were trained on
+        # non-thinking data, and <think> traces roughly halve acceptance
+        # length (see README "Thinking mode"). Opt in with enable_thinking.
         messages = [{"role": "user", "content": prompt_text}]
         try:
             prompt = tokenizer.apply_chat_template(
                 messages,
                 tokenize=False,
                 add_generation_prompt=True,
-                enable_thinking=False,
+                enable_thinking=enable_thinking,
             )
         except TypeError:
             prompt = tokenizer.apply_chat_template(
@@ -224,8 +231,10 @@ class LoadedTargetModel:
     tokenizer: Any
     adapter: MLXTargetAdapter
 
-    def build_prompt(self, prompt_text: str) -> mx.array:
-        return self.adapter.build_prompt(self.tokenizer, prompt_text)
+    def build_prompt(self, prompt_text: str, enable_thinking: bool = False) -> mx.array:
+        return self.adapter.build_prompt(
+            self.tokenizer, prompt_text, enable_thinking=enable_thinking
+        )
 
     def stop_token_ids(self) -> set[int]:
         return self.adapter.stop_token_ids(self.tokenizer)

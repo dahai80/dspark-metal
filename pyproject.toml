@@ -46,10 +46,9 @@ dependencies = [
 ]
 
 [project.urls]
-# Placeholders until the public repo exists; update on first push.
-Homepage = "https://github.com/TBD/dspark-metal"
-Repository = "https://github.com/TBD/dspark-metal"
-Changelog = "https://github.com/TBD/dspark-metal/blob/main/CHANGELOG.md"
+Homepage = "https://github.com/stefanopineda/dspark-metal"
+Repository = "https://github.com/stefanopineda/dspark-metal"
+Changelog = "https://github.com/stefanopineda/dspark-metal/blob/main/CHANGELOG.md"
 
 [project.scripts]
 dspark-metal = "dspark_metal.cli:main"

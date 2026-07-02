@@ -12,6 +12,18 @@ MLX, validated token-exactly against the DeepSpec PyTorch reference.
 
 ### Added
 
+- **Thinking-mode control** (`--think` on `dspark-metal` and
+  `dspark-metal-chat`; `enable_thinking=` in the Python API). Off by default
+  on purpose: the released drafts were trained non-thinking and `<think>`
+  traces roughly halve acceptance (measured, 8B + q8 draft, same prompt:
+  τ 6.41 → 3.93, 83.8 → 50.8 tok/s).
+- `dspark-metal-chat` supports `--draft-quant-bits` /
+  `--draft-quant-group-size` (the recommended q8 draft was previously
+  single-shot-CLI only).
+- **PROOF.md**: every headline claim mapped to committed evidence and a
+  reproduction command; explicit "what is NOT claimed" section.
+- README: "Which config for your Mac" memory-fit table, thinking-mode
+  section with measured numbers, side-by-side demo GIF.
 - **DSpark draft model in MLX** (`dspark_metal.draft`): 5-layer
   context-injected block drafter (block size 7) with Markov head and
   confidence head; fp32 module parity against the DeepSpec reference.
@@ -64,4 +76,4 @@ MLX, validated token-exactly against the DeepSpec PyTorch reference.
 - Qwen3 targets only (Gemma4 planned); 14B ships without fitted STS
   temperatures.
 
-[0.1.0]: https://github.com/TBD/dspark-metal/releases/tag/v0.1.0
+[0.1.0]: https://github.com/stefanopineda/dspark-metal/releases/tag/v0.1.0

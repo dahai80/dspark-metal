@@ -122,8 +122,8 @@ class DSparkGenerator:
     def target_model_path(self) -> Path:
         return self.target.resolved_model_path
 
-    def encode_prompt(self, prompt_text: str) -> mx.array:
-        return self.target.build_prompt(prompt_text)
+    def encode_prompt(self, prompt_text: str, enable_thinking: bool = False) -> mx.array:
+        return self.target.build_prompt(prompt_text, enable_thinking=enable_thinking)
 
     def generate_from_tokens(
         self,
@@ -242,9 +242,10 @@ class DSparkGenerator:
         skip_special_tokens: bool = False,
         profile: bool = False,
         trace_hook=None,
+        enable_thinking: bool = False,
     ) -> DSparkResult:
         return self.generate_from_tokens(
-            prompt_tokens=self.encode_prompt(prompt_text),
+            prompt_tokens=self.encode_prompt(prompt_text, enable_thinking=enable_thinking),
             max_new_tokens=max_new_tokens,
             temperature=temperature,
             confidence_threshold=confidence_threshold,
@@ -272,9 +273,10 @@ class DSparkGenerator:
         skip_special_tokens: bool = False,
         profile: bool = False,
         trace_hook=None,
+        enable_thinking: bool = False,
     ) -> Iterator[DSparkStreamEvent]:
         return self.stream_from_tokens(
-            prompt_tokens=self.encode_prompt(prompt_text),
+            prompt_tokens=self.encode_prompt(prompt_text, enable_thinking=enable_thinking),
             max_new_tokens=max_new_tokens,
             temperature=temperature,
             confidence_threshold=confidence_threshold,

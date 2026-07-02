@@ -128,3 +128,70 @@ def test_cli_stream_flags_parse():
             assert args.stream is True
     finally:
         sys.argv = saved_argv
+
+
+class _RecordingTokenizer:
+    """Fake tokenizer that records chat-template kwargs (no model needed)."""
+
+    def __init__(self, supports_thinking: bool = True):
+        self.supports_thinking = supports_thinking
+        self.calls: list[dict] = []
+
+    def apply_chat_template(self, messages, **kwargs):
+        if not self.supports_thinking and "enable_thinking" in kwargs:
+            raise TypeError("unexpected keyword argument 'enable_thinking'")
+        self.calls.append(kwargs)
+        return "templated:" + messages[-1]["content"]
+
+    def encode(self, text, add_special_tokens=False):
+        return list(range(len(text) % 7 + 1))
+
+
+@pytest.mark.parametrize("enable_thinking", [False, True])
+def test_build_prompt_threads_enable_thinking(enable_thinking):
+    from dspark_metal.adapters import Qwen3TargetAdapter
+
+    tok = _RecordingTokenizer()
+    Qwen3TargetAdapter().build_prompt(tok, "hi", enable_thinking=enable_thinking)
+    assert tok.calls[-1]["enable_thinking"] is enable_thinking
+
+
+def test_build_prompt_defaults_thinking_off():
+    from dspark_metal.adapters import Qwen3TargetAdapter
+
+    tok = _RecordingTokenizer()
+    Qwen3TargetAdapter().build_prompt(tok, "hi")
+    assert tok.calls[-1]["enable_thinking"] is False
+
+
+def test_build_prompt_falls_back_when_template_lacks_thinking():
+    from dspark_metal.adapters import Qwen3TargetAdapter
+
+    tok = _RecordingTokenizer(supports_thinking=False)
+    out = Qwen3TargetAdapter().build_prompt(tok, "hi", enable_thinking=True)
+    assert tok.calls[-1] == {"tokenize": False, "add_generation_prompt": True}
+    assert out.shape[0] >= 1
+
+
+def test_cli_think_flag_parses():
+    import dspark_metal.cli as cli
+
+    argv = sys.argv
+    sys.argv = ["dspark-metal", "--think", "--prompt", "x"]
+    try:
+        args = cli.parse_args()
+    finally:
+        sys.argv = argv
+    assert args.think is True
+
+
+def test_chat_cli_quant_and_think_flags_parse():
+    import dspark_metal.chat_cli as chat_cli
+
+    argv = sys.argv
+    sys.argv = ["dspark-metal-chat", "--think", "--draft-quant-bits", "8"]
+    try:
+        args = chat_cli.parse_args()
+    finally:
+        sys.argv = argv
+    assert args.think is True and args.draft_quant_bits == 8

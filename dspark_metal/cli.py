@@ -114,6 +114,16 @@ def parse_args() -> argparse.Namespace:
             "fastest measured exact-safe mask for the target family."
         ),
     )
+    parser.add_argument(
+        "--think",
+        action="store_true",
+        help=(
+            "Enable Qwen3 thinking mode in the chat template. Off by default: "
+            "the released DSpark drafts were trained on non-thinking data and "
+            "<think> traces roughly halve the accepted length (speedup drops "
+            "accordingly). See README 'Thinking mode'."
+        ),
+    )
     parser.add_argument("--print-output", action="store_true")
     parser.add_argument(
         "--stream",
@@ -190,7 +200,7 @@ def main() -> None:
     log(f"[target path] {runner.target_model_path}")
     log(f"[draft path] {runner.draft_path}")
 
-    prompt_tokens = runner.encode_prompt(prompt_text)
+    prompt_tokens = runner.encode_prompt(prompt_text, enable_thinking=args.think)
     requested_speculative_tokens = (
         runner.draft.block_size
         if args.speculative_tokens is None

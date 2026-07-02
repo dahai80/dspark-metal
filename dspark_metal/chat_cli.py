@@ -29,6 +29,16 @@ def parse_args() -> argparse.Namespace:
         default="full",
     )
     parser.add_argument("--verify-chunk-size", type=int, default=4)
+    parser.add_argument("--draft-quant-bits", type=int, default=None)
+    parser.add_argument("--draft-quant-group-size", type=int, default=64)
+    parser.add_argument(
+        "--think",
+        action="store_true",
+        help=(
+            "Enable Qwen3 thinking mode. Off by default: DSpark drafts were "
+            "trained non-thinking; <think> traces roughly halve acceptance."
+        ),
+    )
     parser.add_argument("--max-turns", type=int, default=6)
     parser.add_argument(
         "--stream",
@@ -60,6 +70,8 @@ def main() -> None:
     runner = DSparkGenerator(
         target_model=args.target_model,
         draft_model=args.draft_model,
+        draft_quant_bits=args.draft_quant_bits,
+        draft_quant_group_size=args.draft_quant_group_size,
         seed=args.seed,
     )
     print("Type a message. Use /exit or Ctrl-D to quit.\n")
@@ -97,6 +109,7 @@ def main() -> None:
                 verify_mode=args.verify_mode,
                 verify_chunk_size=args.verify_chunk_size,
                 skip_special_tokens=True,
+                enable_thinking=args.think,
             ):
                 if event.finished:
                     if event.delta:
@@ -119,6 +132,7 @@ def main() -> None:
                 verify_mode=args.verify_mode,
                 verify_chunk_size=args.verify_chunk_size,
                 skip_special_tokens=True,
+                enable_thinking=args.think,
             )
             answer = result.text.strip()
             metrics = result.metrics

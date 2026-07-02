@@ -80,7 +80,7 @@ class DraftArgs:
             if "rope_theta" in rope_parameters:
                 config["rope_theta"] = rope_parameters["rope_theta"]
         if "dspark_config" not in config and "dflash_config" in config:
-            # Legacy skeleton key; dspark_mlx.convert emits "dspark_config".
+            # Legacy skeleton key; dspark_metal.convert emits "dspark_config".
             config["dspark_config"] = config["dflash_config"]
         keys = {
             "model_type",

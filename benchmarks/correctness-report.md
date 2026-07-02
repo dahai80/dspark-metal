@@ -1,10 +1,10 @@
-# DSpark-MLX correctness report (U5 golden-trace gates)
+# dspark-metal correctness report (U5 golden-trace gates)
 
 Date: 2026-07-01
 
 Reference: DeepSpec PyTorch (refs/deepspec) driven via `generate_decoding_sample` with reimplemented evaluator closures — CPU, **float32** (the reference evaluator hardcodes bf16; fp32 chosen for determinism, so tau here is not directly comparable to DeepSpec's published bf16 numbers), attn=sdpa, `Qwen/Qwen3-4B` + `deepseek-ai/dspark_qwen3_4b_block7`.
 
-MLX side: `dspark_mlx` full verify mode on the identical templated `input_ids` (dumped to harness/traces/prompts.json — no tokenizer drift possible), same stop tokens, Metal GPU. Tier 2/Tier 3 gate runs cast both models to fp32; bf16 runs are informational.
+MLX side: `dspark_metal` full verify mode on the identical templated `input_ids` (dumped to harness/traces/prompts.json — no tokenizer drift possible), same stop tokens, Metal GPU. Tier 2/Tier 3 gate runs cast both models to fp32; bf16 runs are informational.
 
 Prompt set: 20 prompts, 4 each from alpaca / gsm8k / humaneval / math500 / mt-bench, sampled deterministically (seed 0, prompt length <= 400 tokens); see harness/traces/prompts.json.
 

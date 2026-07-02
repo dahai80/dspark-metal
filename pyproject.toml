@@ -3,26 +3,38 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "dspark-mlx"
-version = "0.1.0.dev0"
-description = "DSpark confidence-scheduled speculative decoding for Qwen3 on Apple Silicon with MLX"
+name = "dspark-metal"
+version = "0.1.0"
+description = "DSpark confidence-scheduled speculative decoding for Qwen3 on Apple Silicon with MLX — reference-validated, lossless at temperature > 0"
+readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE", "NOTICE"]
 authors = [
-    { name = "dspark-mlx contributors" },
+    { name = "dspark-metal contributors" },
 ]
 keywords = [
     "apple-silicon",
+    "deepseek",
     "dspark",
+    "inference",
+    "llm",
+    "metal",
     "mlx",
     "qwen3",
     "speculative-decoding",
 ]
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 4 - Beta",
+    "Environment :: GPU",
     "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Operating System :: MacOS",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
 requires-python = ">=3.10"
@@ -33,21 +45,38 @@ dependencies = [
     "numpy",
 ]
 
+[project.urls]
+# Placeholders until the public repo exists; update on first push.
+Homepage = "https://github.com/TBD/dspark-metal"
+Repository = "https://github.com/TBD/dspark-metal"
+Changelog = "https://github.com/TBD/dspark-metal/blob/main/CHANGELOG.md"
+
 [project.scripts]
-dspark-mlx = "dspark_mlx.cli:main"
-dspark-mlx-bench = "dspark_mlx.benchmark_cli:main"
-dspark-mlx-chat = "dspark_mlx.chat_cli:main"
-dspark-mlx-convert = "dspark_mlx.convert:main"
+dspark-metal = "dspark_metal.cli:main"
+dspark-metal-bench = "dspark_metal.benchmark_cli:main"
+dspark-metal-chat = "dspark_metal.chat_cli:main"
+dspark-metal-convert = "dspark_metal.convert:main"
 
 [project.optional-dependencies]
 dev = [
     "pytest",
+    "ruff",
 ]
 
 [tool.setuptools.packages.find]
-include = ["dspark_mlx*"]
+include = ["dspark_metal*"]
 
 [tool.pytest.ini_options]
 markers = [
     "integration: exercises the real multi-GB cached checkpoints (deselect with -m 'not integration')",
 ]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+extend-exclude = ["refs", "harness"]
+
+[tool.ruff.lint]
+# Keep it minimal: errors, pyflakes, and import hygiene only.
+select = ["E", "F", "I"]
+ignore = ["E501"]

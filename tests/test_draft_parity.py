@@ -31,7 +31,7 @@ import mlx.core as mx
 import numpy as np
 import pytest
 
-from dspark_mlx.draft import DraftArgs, DSparkDraftModel, load_draft_model
+from dspark_metal.draft import DraftArgs, DSparkDraftModel, load_draft_model
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 GOLDENS_DIR = REPO_ROOT / "harness" / "goldens"
@@ -266,7 +266,7 @@ def test_real_target_ctx_parity(draft_4b):
     Markov-sampled tokens exact ([13, 576, 6722, 315, 6722, 315, 8330]),
     corrected logits 6.0e-5, confidence logits 4.9e-6.
     """
-    from dspark_mlx.adapters import load_target_model
+    from dspark_metal.adapters import load_target_model
 
     model = draft_4b
     golden = load_golden("real_target_ctx.npz")
@@ -325,7 +325,7 @@ def test_adapter_embedding_tap_support():
     """
     from mlx_lm.models import qwen3
 
-    from dspark_mlx.adapters import Qwen3TargetAdapter
+    from dspark_metal.adapters import Qwen3TargetAdapter
 
     args = qwen3.ModelArgs(
         model_type="qwen3",

@@ -17,10 +17,11 @@ from pathlib import Path
 import mlx.core as mx
 import numpy as np
 import pytest
+from test_runtime import FakeDraft, FakeTarget, chain_table, run_stream
 
-from dspark_mlx.draft import DraftArgs, DSparkDraftModel
-from dspark_mlx.runtime import confident_prefix_length
-from dspark_mlx.sts import (
+from dspark_metal.draft import DraftArgs, DSparkDraftModel
+from dspark_metal.runtime import confident_prefix_length
+from dspark_metal.sts import (
     DEFAULT_GRID,
     apply_sts,
     auroc,
@@ -32,7 +33,6 @@ from dspark_mlx.sts import (
     save_sts_temperatures,
     summarize_metrics,
 )
-from test_runtime import FakeDraft, FakeTarget, chain_table, run_stream
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CONVERTED_4B = REPO_ROOT / "models" / "dspark_qwen3_4b_block7-mlx"

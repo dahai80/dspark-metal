@@ -28,7 +28,7 @@ evaluator defaults (20 coarse / 1000 fine).
 
 Fitted temperatures ship inside the converted model directory's
 ``config.json`` under ``dspark_config.sts_temperatures``;
-``dspark_mlx.draft.load_draft_model`` exposes them as
+``dspark_metal.draft.load_draft_model`` exposes them as
 ``draft.sts_temperatures`` and the runtime divides the confidence logits by
 them before sigmoid + threshold (``runtime.confident_prefix_length``).
 """

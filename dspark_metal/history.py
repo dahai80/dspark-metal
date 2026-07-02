@@ -11,7 +11,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
-
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_HISTORY_PATH = REPO_ROOT / "benchmarks" / "metrics_history.csv"
 

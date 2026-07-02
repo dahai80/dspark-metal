@@ -1,8 +1,8 @@
-# DSpark-MLX benchmark results — Qwen3 ladder (U7)
+# dspark-metal benchmark results — Qwen3 ladder (U7)
 
 Methodology: `benchmarks/protocol.md`. Raw run records: `benchmarks/raw/*.jsonl`
 (gitignored; every table below regenerates with
-`uv run dspark-mlx-bench report --runs benchmarks/raw/<file>.jsonl`).
+`uv run dspark-metal-bench report --runs benchmarks/raw/<file>.jsonl`).
 
 Hardware: Mac Studio, Apple M4 Max, 128 GB, macOS 26.3 · mlx 0.31.2 ·
 mlx-lm 0.31.3. All runs sequential with cooldowns, `--ignore-eos`, seed 0,
@@ -242,7 +242,7 @@ tokens/sec over the full ~32k curve on Qwen3-8B bf16 at temperature 0 is
 **2.20x** (`book-systems`) and **2.55x** (`mtbench-travel`), both ≥2x;
 temp 1 records 2.05x. Stated with equal prominence: the non-degenerate
 steady state (before ignore-EOS repetition inflates tau) is **1.4–1.6x**,
-below 2x — on realistic non-repetitive long-form content DSpark-MLX v1 does
+below 2x — on realistic non-repetitive long-form content dspark-metal v1 does
 not yet reach 2x on 8B bf16.
 
 Where the time goes (bottleneck breakdown, 8B bf16 temp 0, per round at

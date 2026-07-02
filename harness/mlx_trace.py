@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""MLX trace runner: runs dspark_mlx generation over the golden prompt set.
+"""MLX trace runner: runs dspark_metal generation over the golden prompt set.
 
 Counterpart of harness/golden_trace.py. Runs in the MAIN (mlx) venv from the
 repo root. Consumes the exact templated ``input_ids`` from
@@ -33,9 +33,9 @@ from pathlib import Path
 import mlx.core as mx
 from huggingface_hub import snapshot_download
 
-from dspark_mlx.adapters import load_target_model
-from dspark_mlx.draft import load_draft_model
-from dspark_mlx.runtime import dspark_generate
+from dspark_metal.adapters import load_target_model
+from dspark_metal.draft import load_draft_model
+from dspark_metal.runtime import dspark_generate
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 TARGET_REPO = "Qwen/Qwen3-4B"  # same HF checkpoint the reference loads

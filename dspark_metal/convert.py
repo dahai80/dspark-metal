@@ -443,7 +443,7 @@ def format_audit_summary(audit: dict[str, Any]) -> str:
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        prog="dspark-mlx-convert",
+        prog="dspark-metal-convert",
         description=(
             "Convert a released DSpark draft checkpoint into an MLX-ready "
             "model directory, auditing embed/lm_head against the target."

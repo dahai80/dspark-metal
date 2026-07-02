@@ -1,4 +1,4 @@
-# Correctness harness (PyTorch reference vs dspark-mlx)
+# Correctness harness (PyTorch reference vs dspark-metal)
 
 Automated evidence that the MLX port reproduces the DeepSpec reference's
 acceptance behavior (plan U5; requirements R2–R4). Two venvs are involved:
@@ -8,7 +8,7 @@ acceptance behavior (plan U5; requirements R2–R4). Two venvs are involved:
   `refs/deepspec` via `sys.path` insert (DeepSpec ships no pyproject — and
   never `pip install -r refs/deepspec/requirements.txt`: its `triton` pin has
   no macOS wheels).
-- **main venv** (repo root, `uv run …`): mlx + mlx-lm. Runs the `dspark_mlx`
+- **main venv** (repo root, `uv run …`): mlx + mlx-lm. Runs the `dspark_metal`
   side.
 
 ## Files
@@ -17,7 +17,7 @@ acceptance behavior (plan U5; requirements R2–R4). Two venvs are involved:
 |---|---|---|
 | `dump_golden_tensors.py` | harness | U3 module-level golden tensors (`goldens/*.npz`) for `tests/test_draft_parity.py` |
 | `golden_trace.py` | harness | end-to-end reference traces: drives `generate_decoding_sample` directly with reimplemented `Qwen3DSparkEvaluator` closures (bypasses `BaseEvaluator`/`eval.py`, which assume CUDA + torch.distributed), records one JSONL line per decode round via the `post_verify` hook |
-| `mlx_trace.py` | main | same trace schema from `dspark_mlx` generation (full verify mode, `trace_hook`) |
+| `mlx_trace.py` | main | same trace schema from `dspark_metal` generation (full verify mode, `trace_hook`) |
 | `compare.py` | either (stdlib only) | tiered gates over the traces; emits `benchmarks/correctness-report.md` + exit code |
 
 ## Design notes

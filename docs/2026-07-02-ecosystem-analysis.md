@@ -2,6 +2,8 @@
 
 Date: 2026-07-02. Written against: local repo at U6-complete (U1-U6 committed, U7 benchmarks started), mlx-vlm PR #1465 (open, un-merged), popfido/dspark-mlx v0.1.0 (PyPI, 2026-06-29), ARahim3/mlx-dspark (PyPI).
 
+> **Naming note (post-analysis):** this repo was subsequently renamed to **dspark-metal** (§4.5 / E3 executed). Every "dspark-mlx (this repo)" reference below predates the rename; unqualified `dspark-mlx` in ecosystem context means popfido's PyPI package.
+
 ---
 
 ## 1. The landscape has three competitors, not one

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -8,16 +9,13 @@ from typing import Any
 import mlx.core as mx
 from mlx_lm.generate import wired_limit
 
-import json
-
 from .adapters import LoadedTargetModel, load_target_model
 from .draft import DSparkDraftModel, load_draft_model
 from .runtime import dspark_generate, dspark_generate_stream
 
-
 DEFAULT_TARGET_MODEL = "mlx-community/Qwen3-4B-bf16"
-# Local directory produced by `dspark-mlx-convert deepseek-ai/dspark_qwen3_4b_block7
-# --target mlx-community/Qwen3-4B-bf16` (see dspark_mlx.convert).
+# Local directory produced by `dspark-metal-convert deepseek-ai/dspark_qwen3_4b_block7
+# --target mlx-community/Qwen3-4B-bf16` (see dspark_metal.convert).
 DEFAULT_DRAFT_MODEL = "models/dspark_qwen3_4b_block7-mlx"
 
 

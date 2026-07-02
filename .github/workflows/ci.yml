@@ -1,0 +1,34 @@
+# Smoke CI: install + unit tests on Apple Silicon.
+#
+# MLX requires Apple Silicon; GitHub's macos-14 runners are M1, which is
+# enough for the unit/smoke suite (no model downloads). Integration tests
+# (`-m integration`) exercise multi-GB local checkpoints and stay manual —
+# run them on a development machine with the converted models present:
+#   uv run --extra dev pytest tests/ -q
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+      - name: Sync dependencies
+        run: uv sync --extra dev
+      - name: Unit and smoke tests (no model downloads)
+        run: uv run pytest tests/ -q -m "not integration"
+
+  lint:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+      - name: Ruff
+        run: uvx ruff check dspark_metal tests scripts

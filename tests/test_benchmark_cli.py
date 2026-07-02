@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from dspark_mlx.benchmark_cli import (
+from dspark_metal.benchmark_cli import (
     BENCH_PROMPTS,
     WindowTracker,
     cumulative_stats_at,

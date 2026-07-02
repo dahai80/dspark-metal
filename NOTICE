@@ -1,5 +1,5 @@
-dspark-mlx
-Copyright (c) 2026 dspark-mlx contributors
+dspark-metal
+Copyright (c) 2026 dspark-metal contributors
 
 This project includes and adapts software from third-party open-source
 projects. The original copyright notices and license terms of those projects
@@ -10,7 +10,7 @@ dflash-mlx — https://github.com/Aryagm/dflash-mlx
 License: MIT
 Copyright (c) 2026 Arya Manjaramkar
 --------------------------------------------------------------------------------
-dspark-mlx started as a renamed and trimmed import of the dflash-mlx skeleton
+dspark-metal started as a renamed and trimmed import of the dflash-mlx skeleton
 (package layout, target-adapter pattern, hidden-state extraction, KV-cache
 trim/rewind, generation loop, streaming API, CLI, and benchmark scaffolding).
 The upstream MIT license text is identical to the LICENSE file in this

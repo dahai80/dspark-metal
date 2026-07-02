@@ -45,7 +45,7 @@ import numpy as np
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
-from dspark_mlx.sts import (  # noqa: E402
+from dspark_metal.sts import (  # noqa: E402
     DEFAULT_GRID,
     fit_sts,
     per_position_metrics,
@@ -397,7 +397,7 @@ def main() -> None:
             (Path(args.draft) / "config.json").read_text()
         )["dspark_config"]["block_size"]
     else:
-        from dspark_mlx.api import DSparkGenerator
+        from dspark_metal.api import DSparkGenerator
 
         print(f"loading target {args.target} + draft {args.draft} (bf16) ...", flush=True)
         generator = DSparkGenerator(target_model=args.target, draft_model=args.draft)

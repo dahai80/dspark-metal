@@ -20,9 +20,9 @@ Invariants (batch=1 throughout):
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
-import time
 from typing import Any
 
 import mlx.core as mx

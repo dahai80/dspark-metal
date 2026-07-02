@@ -16,14 +16,14 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 CLI_MODULES = [
-    "dspark_mlx.cli",
-    "dspark_mlx.benchmark_cli",
-    "dspark_mlx.chat_cli",
+    "dspark_metal.cli",
+    "dspark_metal.benchmark_cli",
+    "dspark_metal.chat_cli",
 ]
 
 
 def test_public_api_importable():
-    import dspark_mlx
+    import dspark_metal
 
     expected = {
         "DSparkGenerator",
@@ -39,17 +39,17 @@ def test_public_api_importable():
         "longest_prefix_match",
         "sample_tokens",
     }
-    assert expected.issubset(set(dspark_mlx.__all__))
+    assert expected.issubset(set(dspark_metal.__all__))
     for name in expected:
-        assert hasattr(dspark_mlx, name), f"missing export: {name}"
+        assert hasattr(dspark_metal, name), f"missing export: {name}"
 
 
 def test_all_submodules_importable():
-    import dspark_mlx
+    import dspark_metal
 
     submodules = [
-        f"dspark_mlx.{module.name}"
-        for module in pkgutil.iter_modules(dspark_mlx.__path__)
+        f"dspark_metal.{module.name}"
+        for module in pkgutil.iter_modules(dspark_metal.__path__)
     ]
     assert submodules, "no submodules discovered"
     for name in submodules:
@@ -57,17 +57,17 @@ def test_all_submodules_importable():
 
 
 def test_removed_modules_are_gone():
-    import dspark_mlx
+    import dspark_metal
 
     submodule_names = {
-        module.name for module in pkgutil.iter_modules(dspark_mlx.__path__)
+        module.name for module in pkgutil.iter_modules(dspark_metal.__path__)
     }
     for removed in ("custom_qwen35_model", "model_prep", "openai_server", "inspect_cli"):
         assert removed not in submodule_names, f"{removed} should have been stripped"
 
 
 def test_generator_is_callable_class():
-    from dspark_mlx import DSparkGenerator
+    from dspark_metal import DSparkGenerator
 
     assert callable(DSparkGenerator)
 
@@ -78,10 +78,10 @@ def test_pyproject_entry_points_resolve():
     pyproject = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text())
     scripts = pyproject["project"]["scripts"]
     assert set(scripts) == {
-        "dspark-mlx",
-        "dspark-mlx-bench",
-        "dspark-mlx-chat",
-        "dspark-mlx-convert",
+        "dspark-metal",
+        "dspark-metal-bench",
+        "dspark-metal-chat",
+        "dspark-metal-convert",
     }
     for name, target in scripts.items():
         module_name, func_name = target.split(":")
@@ -104,7 +104,7 @@ def test_cli_help_runs(module_name):
 
 
 def test_cli_verify_mode_defaults_to_full_lossless():
-    from dspark_mlx import chat_cli, cli
+    from dspark_metal import chat_cli, cli
 
     saved_argv = sys.argv
     try:
@@ -118,7 +118,7 @@ def test_cli_verify_mode_defaults_to_full_lossless():
 
 
 def test_cli_stream_flags_parse():
-    from dspark_mlx import chat_cli, cli
+    from dspark_metal import chat_cli, cli
 
     saved_argv = sys.argv
     try:

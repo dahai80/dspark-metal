@@ -15,12 +15,12 @@ import mlx.core as mx
 import pytest
 from mlx_lm.models.cache import KVCache
 
-from dspark_mlx.runtime import (
+from dspark_metal.runtime import (
     confident_prefix_length,
     dspark_generate,
     dspark_generate_stream,
 )
-from dspark_mlx.sampling import (
+from dspark_metal.sampling import (
     KeySequence,
     logits_to_probs,
     sample_residual,
@@ -635,7 +635,7 @@ def test_invalid_verify_mode_and_threshold_raise():
 def generator_4b():
     if not CONVERTED_4B.exists():
         pytest.skip(f"converted checkpoint missing at {CONVERTED_4B}")
-    from dspark_mlx.api import DSparkGenerator
+    from dspark_metal.api import DSparkGenerator
 
     return DSparkGenerator(draft_model=str(CONVERTED_4B), seed=0)
 

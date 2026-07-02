@@ -3,7 +3,7 @@
 
 Two run modes:
 
-- ``dspark``  — the DSpark loop (``dspark_mlx.runtime.dspark_generate_stream``)
+- ``dspark``  — the DSpark loop (``dspark_metal.runtime.dspark_generate_stream``)
   with temperature / confidence threshold / verify mode / seed configurable.
 - ``baseline`` — vanilla mlx-lm ``stream_generate`` with NO draft model, the
   plan's R5 baseline, same prompts / dtype / sampler settings.
@@ -713,7 +713,7 @@ def build_run_record(
         "kind": "benchmark_run",
         "mode": mode,
         "tag": args.tag,
-        **run_metadata("dspark-mlx-bench", experiment_tag=args.tag),
+        **run_metadata("dspark-metal-bench", experiment_tag=args.tag),
         "machine": machine_info(),
         "config": {
             "target": args.target,
@@ -948,7 +948,7 @@ def report_main(args: argparse.Namespace) -> None:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="dspark-mlx-bench",
+        prog="dspark-metal-bench",
         description="DSpark vs vanilla mlx-lm decode benchmark suite.",
     )
     sub = parser.add_subparsers(dest="command", required=True)

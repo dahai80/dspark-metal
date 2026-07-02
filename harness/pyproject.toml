@@ -1,7 +1,7 @@
 [project]
 name = "dspark-harness"
 version = "0.0.0"
-description = "PyTorch reference harness for dspark-mlx parity goldens (separate venv from the MLX project)"
+description = "PyTorch reference harness for dspark-metal parity goldens (separate venv from the MLX project)"
 requires-python = ">=3.12"
 # NOTE: never `pip install -r refs/deepspec/requirements.txt` here — its
 # triton==3.5.1 pin has no macOS wheels. This is the minimal CPU set needed

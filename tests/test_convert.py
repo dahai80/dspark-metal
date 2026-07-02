@@ -1,4 +1,4 @@
-"""Tests for dspark_mlx.convert.
+"""Tests for dspark_metal.convert.
 
 Fail-path and policy tests run on tiny synthetic fixtures (no multi-GB
 fabrication); tests against the real cached 4B checkpoint are marked
@@ -13,7 +13,7 @@ import mlx.core as mx
 import mlx.nn as nn
 import pytest
 
-from dspark_mlx.convert import (
+from dspark_metal.convert import (
     AUDIT_FILENAME,
     CONFIG_FILENAME,
     WEIGHTS_FILENAME,
@@ -21,7 +21,7 @@ from dspark_mlx.convert import (
     convert_checkpoint,
     expected_tensor_shapes,
 )
-from dspark_mlx.draft import DraftArgs, load_draft_model
+from dspark_metal.draft import DraftArgs, load_draft_model
 
 SOURCE_REPO = "deepseek-ai/dspark_qwen3_4b_block7"
 TARGET_REPO = "mlx-community/Qwen3-4B-bf16"
@@ -412,7 +412,7 @@ def converted_4b(tmp_path_factory):
 
 @pytest.mark.integration
 def test_real_4b_shapes_match_source_config(converted_4b):
-    from dspark_mlx.draft import resolve_model_path
+    from dspark_metal.draft import resolve_model_path
 
     out, _ = converted_4b
     source_config = json.loads(

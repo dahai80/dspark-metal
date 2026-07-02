@@ -1,8 +1,8 @@
 # Benchmark protocol — DSpark vs vanilla mlx-lm decode (U7)
 
 This document pins the exact methodology behind `benchmarks/results-qwen3.md`.
-Every number in that report was produced by `dspark-mlx-bench run` (see
-`dspark_mlx/benchmark_cli.py`); raw per-run JSONL records live under
+Every number in that report was produced by `dspark-metal-bench run` (see
+`dspark_metal/benchmark_cli.py`); raw per-run JSONL records live under
 `benchmarks/raw/` (gitignored — regenerate with the commands below).
 
 ## Hardware / software
@@ -20,7 +20,7 @@ Every number in that report was produced by `dspark-mlx-bench run` (see
   model** (the plan's R5 baseline), same checkpoint, dtype, prompt, chat
   template, sampler settings, and seed as the paired dspark run.
   `stream_generate` applies `wired_limit` internally.
-- **dspark** — `dspark_mlx.runtime.dspark_generate_stream` (draft block 7,
+- **dspark** — `dspark_metal.runtime.dspark_generate_stream` (draft block 7,
   Markov head, confidence head, lossless rejection-sampling verify), wrapped
   in `mlx_lm.generate.wired_limit`, `verify_mode=full`.
 
@@ -153,7 +153,7 @@ per curve (`book-systems`) instead of two — the two 8B gate prompts bounded
 the prompt-to-prompt spread and total GPU time was already over budget after
 the interference reruns.
 
-Draft checkpoints are converted with `dspark-mlx-convert
+Draft checkpoints are converted with `dspark-metal-convert
 deepseek-ai/dspark_qwen3_{4b,8b,14b}_block7 --target <mlx target> -o
 models/...`. The converter always materializes the draft's own bf16
 embed/lm_head copies (never `--reuse-target-embeddings`), so the same
@@ -168,15 +168,15 @@ note in the results).
 # for the exact argv of every run (2k pairs + 1k sweep, tags sanity-2k/sweep-1k)
 
 # gate example (one curve leg):
-uv run dspark-mlx-bench run --mode baseline --target mlx-community/Qwen3-8B-bf16 \
+uv run dspark-metal-bench run --mode baseline --target mlx-community/Qwen3-8B-bf16 \
   --prompt-id book-systems --max-new-tokens 32000 --temperature 0.0 \
   --ignore-eos --window-size 1024 --out benchmarks/raw/qwen3-8b-bf16.jsonl --tag gate-32k
-uv run dspark-mlx-bench run --mode dspark --target mlx-community/Qwen3-8B-bf16 \
+uv run dspark-metal-bench run --mode dspark --target mlx-community/Qwen3-8B-bf16 \
   --draft models/dspark_qwen3_8b_block7-mlx --threshold 0.0 \
   --prompt-id book-systems --max-new-tokens 32000 --temperature 0.0 \
   --ignore-eos --window-size 1024 --out benchmarks/raw/qwen3-8b-bf16.jsonl --tag gate-32k
 # tables
-uv run dspark-mlx-bench report --runs benchmarks/raw/*.jsonl
+uv run dspark-metal-bench report --runs benchmarks/raw/*.jsonl
 ```
 
 `--max-new-tokens 32000` + prompt (~30–200 tokens) keeps every gate run

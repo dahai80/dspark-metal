@@ -15,7 +15,6 @@ from .history import (
     run_metadata,
 )
 
-
 DEFAULT_PROMPT = (
     "The function $f$ satisfies the functional equation \\[f(x) + f(y) = "
     "f(x + y - xy)\\] for all real numbers $x$ and $y$. If $f(1) = 1$, "
@@ -168,7 +167,7 @@ def main() -> None:
         args.history or args.history_file is not None
     ) and not args.no_history
     history_meta = (
-        run_metadata("dspark-mlx", experiment_tag=args.experiment_tag)
+        run_metadata("dspark-metal", experiment_tag=args.experiment_tag)
         if record_history
         else {}
     )

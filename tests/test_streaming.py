@@ -6,8 +6,8 @@ import mlx.core as mx
 
 
 def test_generator_stream_from_tokens_decodes_incremental_deltas(monkeypatch):
-    from dspark_mlx.api import DSparkGenerator
-    from dspark_mlx.runtime import DSparkRuntimeEvent
+    from dspark_metal.api import DSparkGenerator
+    from dspark_metal.runtime import DSparkRuntimeEvent
 
     def fake_dspark_generate_stream(**kwargs):
         yield DSparkRuntimeEvent(token_ids=[1], output_tokens=[99, 1])
@@ -35,10 +35,10 @@ def test_generator_stream_from_tokens_decodes_incremental_deltas(monkeypatch):
         target_layer_ids: list[int] = []
 
     monkeypatch.setattr(
-        "dspark_mlx.api.dspark_generate_stream",
+        "dspark_metal.api.dspark_generate_stream",
         fake_dspark_generate_stream,
     )
-    monkeypatch.setattr("dspark_mlx.api.wired_limit", lambda model: nullcontext())
+    monkeypatch.setattr("dspark_metal.api.wired_limit", lambda model: nullcontext())
 
     generator = object.__new__(DSparkGenerator)
     generator.target = FakeTarget()

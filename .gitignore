@@ -4,3 +4,7 @@ __pycache__/
 *.safetensors
 models/
 benchmarks/raw/
+cache/
+dist/
+*.egg-info/
+.pytest_cache/

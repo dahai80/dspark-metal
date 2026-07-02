@@ -1,0 +1,50 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dspark-mlx"
+version = "0.1.0.dev0"
+description = "DSpark confidence-scheduled speculative decoding for Qwen3 on Apple Silicon with MLX"
+license = "MIT"
+license-files = ["LICENSE", "NOTICE"]
+authors = [
+    { name = "dspark-mlx contributors" },
+]
+keywords = [
+    "apple-silicon",
+    "dspark",
+    "mlx",
+    "qwen3",
+    "speculative-decoding",
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+requires-python = ">=3.10"
+dependencies = [
+    "mlx>=0.31",
+    "mlx-lm>=0.31.3",
+    "huggingface-hub",
+    "numpy",
+]
+
+[project.scripts]
+dspark-mlx = "dspark_mlx.cli:main"
+dspark-mlx-bench = "dspark_mlx.benchmark_cli:main"
+dspark-mlx-chat = "dspark_mlx.chat_cli:main"
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+]
+bench = [
+    "datasets",
+]
+
+[tool.setuptools.packages.find]
+include = ["dspark_mlx*"]

@@ -310,6 +310,9 @@ class DSparkDraftModel(nn.Module):
                 )
         self.sts_temperatures: list[float] | None = sts_temperatures
 
+        # Set by maybe_quantize_draft_model (None = bf16 draft).
+        self.draft_quantization: dict[str, Any] | None = None
+
     def make_cache(self) -> list[cache_lib.KVCache]:
         return [cache_lib.KVCache() for _ in self.layers]
 
@@ -391,7 +394,21 @@ class DSparkDraftModel(nn.Module):
         return self.confidence_head(hidden_states).astype(mx.float32)
 
 
-def load_draft_model(path_or_repo: str) -> tuple[DSparkDraftModel, Path]:
+def load_draft_model(
+    path_or_repo: str,
+    quantize_bits: int | None = None,
+    quantize_group_size: int = 64,
+    quantize_embeddings: bool = True,
+) -> tuple[DSparkDraftModel, Path]:
+    """Load a converted DSpark draft, optionally quantizing it at load time.
+
+    Quantization is load-time rather than conversion-time: one converted bf16
+    directory serves every bit-width (quantizing the ~1–2 GB draft takes ~1 s
+    at load), and the applied setting is recorded on the in-memory config
+    (``dspark_config.draft_quantization``) plus ``draft.draft_quantization``.
+    ``quantize_embeddings=False`` keeps embed_tokens/lm_head in bf16 (used
+    together with runtime target-embedding reuse; see ``api.DSparkGenerator``).
+    """
     model_path = resolve_model_path(path_or_repo)
     config = json.loads((model_path / "config.json").read_text())
     dspark_config = config.get("dspark_config") or {}
@@ -411,6 +428,12 @@ def load_draft_model(path_or_repo: str) -> tuple[DSparkDraftModel, Path]:
         raise FileNotFoundError(f"No draft weights found in {model_path}")
     draft.load_weights(weights)
     mx.eval(draft.parameters())
+    draft.draft_quantization = maybe_quantize_draft_model(
+        draft,
+        bits=quantize_bits,
+        group_size=quantize_group_size,
+        quantize_embeddings=quantize_embeddings,
+    )
     return draft, model_path
 
 
@@ -418,14 +441,35 @@ def maybe_quantize_draft_model(
     draft: DSparkDraftModel,
     bits: int | None,
     group_size: int,
+    quantize_embeddings: bool = True,
 ) -> dict[str, Any] | None:
+    """Quantize a loaded draft in place (no-op when ``bits`` is None).
+
+    Uses ``mlx_lm.utils.quantize_model``: every module with ``to_quantized``
+    and a group-size-divisible last dim is quantized (nn.Linear →
+    nn.QuantizedLinear, nn.Embedding → nn.QuantizedEmbedding — including
+    embed_tokens/lm_head and the Markov head). With
+    ``quantize_embeddings=False`` the vocab-sized embed_tokens/lm_head copies
+    stay bf16 (so they can be rebound to the target's identical tensors).
+    Records the applied setting under ``dspark_config.draft_quantization``.
+    """
     if bits is None:
         return None
+    quant_predicate = None
+    if not quantize_embeddings:
+        def quant_predicate(path: str, module: nn.Module) -> bool:
+            return path not in ("embed_tokens", "lm_head")
+
     _, quantized_config = quantize_model(
         model=draft,
         config={},
         group_size=group_size,
         bits=bits,
+        quant_predicate=quant_predicate,
     )
     mx.eval(draft.parameters())
-    return quantized_config.get("quantization")
+    record = dict(quantized_config.get("quantization") or {})
+    record["quantize_embeddings"] = quantize_embeddings
+    if draft.args.dspark_config is not None:
+        draft.args.dspark_config["draft_quantization"] = record
+    return record

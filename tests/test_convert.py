@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 
 import mlx.core as mx
+import mlx.nn as nn
 import pytest
 
 from dspark_mlx.convert import (
@@ -20,7 +21,7 @@ from dspark_mlx.convert import (
     convert_checkpoint,
     expected_tensor_shapes,
 )
-from dspark_mlx.draft import DraftArgs
+from dspark_mlx.draft import DraftArgs, load_draft_model
 
 SOURCE_REPO = "deepseek-ai/dspark_qwen3_4b_block7"
 TARGET_REPO = "mlx-community/Qwen3-4B-bf16"
@@ -246,6 +247,109 @@ def test_quantized_target_always_materializes_bf16_copies(tmp_path):
     assert weights["lm_head.weight"].dtype == mx.bfloat16
     config = json.loads((out / CONFIG_FILENAME).read_text())
     assert config["dspark_config"]["reuse_target_embeddings"] is False
+
+
+# ---------------------------------------------------------------------------
+# Load-time draft quantization (E1)
+# ---------------------------------------------------------------------------
+
+# Quantization needs group-size-divisible dims; the base TINY_CONFIG (hidden 8)
+# is deliberately too small, so this variant scales every quantized axis to a
+# multiple of the test group size (32).
+QUANT_CONFIG_OVERRIDES = {
+    "hidden_size": 64,
+    "intermediate_size": 64,
+    "num_attention_heads": 2,
+    "num_key_value_heads": 1,
+    "head_dim": 32,
+    "vocab_size": 64,
+    "markov_rank": 32,
+    "mask_token_id": 60,
+}
+QUANT_GROUP_SIZE = 32
+
+
+def quant_embed() -> mx.array:
+    mx.random.seed(7)
+    return mx.random.normal(
+        (QUANT_CONFIG_OVERRIDES["vocab_size"], QUANT_CONFIG_OVERRIDES["hidden_size"])
+    ).astype(mx.bfloat16)
+
+
+def convert_quantizable_draft(tmp_path: Path) -> Path:
+    embed = quant_embed()
+    source = make_source_dir(
+        tmp_path, config_overrides=QUANT_CONFIG_OVERRIDES, embed=embed, lm_head=embed
+    )
+    target = make_target_dir(tmp_path, embed)
+    out = tmp_path / "out"
+    convert_checkpoint(str(source), str(target), out)
+    return out
+
+
+def run_tiny_forward(draft) -> None:
+    """Draft forward + logits + confidence must run end to end."""
+    hidden = QUANT_CONFIG_OVERRIDES["hidden_size"]
+    anchors = mx.array([1], dtype=mx.uint32)
+    input_ids, embeddings = draft.block_inputs(anchors)
+    ctx = mx.random.normal(
+        (1, 4, len(draft.target_layer_ids) * hidden)
+    ).astype(mx.bfloat16)
+    hidden_states = draft(embeddings, ctx)
+    logits = draft.compute_logits(hidden_states)
+    confidence = draft.confidence_logits(hidden_states, prev_token_ids=input_ids)
+    mx.eval(logits, confidence)
+    assert logits.shape == (1, draft.block_size, QUANT_CONFIG_OVERRIDES["vocab_size"])
+    assert confidence.shape == (1, draft.block_size)
+
+
+def test_load_time_draft_quantization_full(tmp_path):
+    out = convert_quantizable_draft(tmp_path)
+    draft, _ = load_draft_model(
+        str(out), quantize_bits=8, quantize_group_size=QUANT_GROUP_SIZE
+    )
+
+    assert isinstance(draft.embed_tokens, nn.QuantizedEmbedding)
+    assert isinstance(draft.lm_head, nn.QuantizedLinear)
+    assert isinstance(draft.layers[0].self_attn.q_proj, nn.QuantizedLinear)
+    assert isinstance(draft.markov_head.markov_w1, nn.QuantizedEmbedding)
+    assert isinstance(draft.markov_head.markov_w2, nn.QuantizedLinear)
+
+    record = draft.draft_quantization
+    assert record["bits"] == 8
+    assert record["group_size"] == QUANT_GROUP_SIZE
+    assert record["quantize_embeddings"] is True
+    # The in-memory config records the applied quantization.
+    assert draft.args.dspark_config["draft_quantization"] == record
+    run_tiny_forward(draft)
+
+
+def test_load_time_draft_quantization_skip_embeddings(tmp_path):
+    out = convert_quantizable_draft(tmp_path)
+    draft, _ = load_draft_model(
+        str(out),
+        quantize_bits=8,
+        quantize_group_size=QUANT_GROUP_SIZE,
+        quantize_embeddings=False,
+    )
+
+    # Backbone + heads quantized, vocab-sized embed/lm_head copies kept bf16
+    # (reusable against the target's audited-identical tensors).
+    assert isinstance(draft.layers[0].self_attn.q_proj, nn.QuantizedLinear)
+    assert not isinstance(draft.embed_tokens, nn.QuantizedEmbedding)
+    assert not isinstance(draft.lm_head, nn.QuantizedLinear)
+    assert draft.embed_tokens.weight.dtype == mx.bfloat16
+    assert draft.lm_head.weight.dtype == mx.bfloat16
+    assert draft.draft_quantization["quantize_embeddings"] is False
+    assert draft.args.dspark_config["draft_quantization"] == draft.draft_quantization
+    run_tiny_forward(draft)
+
+
+def test_unquantized_load_records_no_quantization(tmp_path):
+    out = convert_quantizable_draft(tmp_path)
+    draft, _ = load_draft_model(str(out))
+    assert draft.draft_quantization is None
+    assert "draft_quantization" not in (draft.args.dspark_config or {})
 
 
 def test_hard_fail_on_rnn_markov_head(tmp_path):

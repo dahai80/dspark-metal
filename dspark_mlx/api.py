@@ -8,8 +8,10 @@ from typing import Any
 import mlx.core as mx
 from mlx_lm.generate import wired_limit
 
+import json
+
 from .adapters import LoadedTargetModel, load_target_model
-from .draft import DSparkDraftModel, load_draft_model, maybe_quantize_draft_model
+from .draft import DSparkDraftModel, load_draft_model
 from .runtime import dspark_generate, dspark_generate_stream
 
 
@@ -46,6 +48,7 @@ class DSparkGenerator:
         draft_attention_mask: str = "auto",
         draft_quant_bits: int | None = None,
         draft_quant_group_size: int = 64,
+        draft_reuse_target_embeddings: bool = False,
         seed: int = 0,
         target_model_config: dict[str, Any] | None = None,
     ):
@@ -56,7 +59,15 @@ class DSparkGenerator:
             target_model, model_config=target_model_config
         )
         self.draft: DSparkDraftModel
-        self.draft, self.draft_path = load_draft_model(draft_model)
+        # Runtime embedding reuse rebinds the draft's embed_tokens/lm_head to
+        # the target's bf16 tensors (U2 audit: byte-identical), so they must
+        # stay unquantized on the draft side.
+        self.draft, self.draft_path = load_draft_model(
+            draft_model,
+            quantize_bits=draft_quant_bits,
+            quantize_group_size=draft_quant_group_size,
+            quantize_embeddings=not draft_reuse_target_embeddings,
+        )
 
         # DSpark draft attention is always bidirectional over [ctx; block]
         # (reference convention); the skeleton's causal-mask knob is gone.
@@ -66,11 +77,48 @@ class DSparkGenerator:
                 f"draft_attention_mask={draft_attention_mask!r} is not supported."
             )
         self.draft_attention_mask = "none"
-        self.draft_quantization = maybe_quantize_draft_model(
-            self.draft,
-            bits=draft_quant_bits,
-            group_size=draft_quant_group_size,
-        )
+        self.draft_quantization = self.draft.draft_quantization
+        self.draft_reuse_target_embeddings = draft_reuse_target_embeddings
+        if draft_reuse_target_embeddings:
+            self._rebind_draft_embeddings_to_target()
+
+    def _rebind_draft_embeddings_to_target(self) -> None:
+        """Point the draft's embed_tokens/lm_head at the target's tensors.
+
+        Guarded by the converter's audit (audit.json must prove the draft
+        copies byte-identical to the target's) and by a shape/dtype check
+        (refuses quantized targets, whose embeddings are not the audited bf16
+        tensors). Rebinding dedups the two ~1.2 GB vocab tensors: draft and
+        target then read one shared buffer.
+        """
+        audit_path = self.draft_path / "audit.json"
+        audit = json.loads(audit_path.read_text()) if audit_path.exists() else {}
+        if not audit.get("all_identical"):
+            raise ValueError(
+                "draft_reuse_target_embeddings requires the converted draft's "
+                "audit.json to prove embed_tokens/lm_head byte-identical to "
+                f"the target's (audit at {audit_path})."
+            )
+        target_model = self.target.model
+        embed_weight = target_model.model.embed_tokens.weight
+        if getattr(target_model.args, "tie_word_embeddings", False):
+            lm_head_weight = embed_weight
+        else:
+            lm_head_weight = target_model.lm_head.weight
+        for module, weight, name in (
+            (self.draft.embed_tokens, embed_weight, "embed_tokens"),
+            (self.draft.lm_head, lm_head_weight, "lm_head"),
+        ):
+            if (
+                weight.shape != module.weight.shape
+                or weight.dtype != module.weight.dtype
+            ):
+                raise ValueError(
+                    f"target {name} weight {weight.shape}/{weight.dtype} does "
+                    f"not match draft {module.weight.shape}/{module.weight.dtype} "
+                    "(quantized target?); cannot reuse target embeddings."
+                )
+            module.weight = weight
 
     @property
     def target_model_path(self) -> Path:

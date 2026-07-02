@@ -262,3 +262,69 @@ non-degenerate content, not benchmark tuning.
   same regime split as 8B.
 - Exploratory YaRN 50k: runs cleanly, tau shows no positional breakdown to
   50k (§5).
+
+## 8. E1 — q8 draft quantization (0–8k, the non-degenerate window)
+
+Follow-up to §6/§7: the bf16 draft was the identified lever (its embed +
+lm_head copies alone stream ~2.5 GB per round's logit path), and popfido's
+independent port reported q8-draft lifts with no acceptance loss
+(`docs/2026-07-02-ecosystem-analysis.md`). E1 adds load-time draft
+quantization (`--draft-quant-bits 8`, group 64, whole draft incl.
+`nn.QuantizedEmbedding`/`QuantizedLinear`; recorded in
+`dspark_config.draft_quantization`) and measures it over **0–8k tokens**
+(the honest non-degenerate regime per §6; protocol.md E1 addendum).
+Baseline and bf16-draft columns are the 0–8k cumulative stats recomputed
+from the stored U7 32k-run windows (same prompt/temp/seed; new runs tagged
+`e1-*` in `benchmarks/raw/e1-q8.jsonl`).
+
+**Acceptance-losslessness (checked before benchmarking).** Qwen3-4B,
+10 prompts × 256 tokens, threshold 0: greedy (temp 0) token streams are
+**byte-identical on all 10 prompts** (2,540/2,540 tokens) between bf16 and
+q8 drafts; pooled tau −0.14 % at temp 0 and −1.54 % at temp 1 (fixed
+seeds); distinct-4-gram unchanged (0.963 both). This is the designed
+property: quantization perturbs draft *proposal* probabilities, but the
+rejection-sampling accept/residual math keeps the output distribution
+governed by the target — only tau is allowed to move, and it barely does.
+The 8B/14B benchmark runs confirm it at scale (tau 4.107→4.117 on 8B,
+4.017→4.019 on 14B over matched non-degenerate windows).
+
+Three-way cumulative comparison over 0–8k, temp 0, threshold 0:
+
+| config (target / prompt) | baseline tok/s | bf16 draft tok/s (tau, ratio) | q8 draft tok/s (tau, ratio) |
+|---|---:|---:|---:|
+| 8B bf16 / book-systems | 29.20 | 46.47 (4.11, 1.59x) | 49.44 (4.11, **1.69x**) |
+| 8B bf16 / mtbench-travel† | 29.28 | 75.30 (6.54, 2.57x) | 79.35 (6.55, **2.71x**) |
+| 8B 4-bit / book-systems | 84.20 | 64.58 (3.92, 0.77x) | 70.34 (3.93, **0.84x**) |
+| 14B bf16 / book-systems‡ | 16.41 | 26.37 (4.53, 1.61x) | 23.47 (3.91, 1.43x) |
+| 14B bf16 / book-systems, 0–6k matched‡ | 16.53 | 23.88 (4.02, 1.44x) | 25.12 (4.02, **1.52x**) |
+
+† mtbench-travel degenerates almost immediately (4-gram 0.13 by 8k; §6) —
+it is the repetition-inflated bound, not a steady-state number.
+‡ The stored 14B bf16-draft run entered its repetition loop at window 6
+(tau→8.0) while the q8 run was still writing novel content at 8k (4-gram
+0.73) — temp-0 tie-flip content divergence (§6), so the 0–8k row is not
+tau-comparable; the 0–6k row compares matched non-degenerate windows
+(both runs pre-loop) and is the honest 14B number.
+
+**Backbone-only q8 + target-embedding reuse** (`--draft-reuse-target-embeddings`:
+q8 backbone+heads, draft's bf16 embed/lm_head rebound to the target's
+audit-verified byte-identical tensors): 48.12 tok/s (tau 4.11, 1.65x) on 8B
+bf16 book-systems — 2.7 % *slower* than whole-draft q8 (the shared lm_head
+matmul streams bf16 instead of q8 weights) but 1.3 GB less resident memory
+(peak 19.24 vs 20.56 GB). Runtime reuse plumbing did not exist before E1
+(U2's `--reuse-target-embeddings` was conversion-side only and standalone
+loading of such checkpoints is still unsupported); the E1 rebind lives in
+`DSparkGenerator._rebind_draft_embeddings_to_target` and refuses quantized
+targets and unaudited drafts.
+
+**Verdict: q8 is free (acceptance-lossless) and always worth turning on,
+but it does not lift the non-degenerate steady state to ≥2x.** 8B bf16:
+1.59x → 1.69x (+6.4 % tok/s). 14B: 1.44x → 1.52x (+5.2 %). 8B 4-bit:
+0.77x → 0.84x (+8.9 %) — still a loss. The arithmetic says why: the draft
+forward is ~19 ms of an ~83 ms round (§7), so even a large draft-side
+saving moves the round a few ms while the ~30 ms fixed per-round overhead
+and the ~34 ms verify forward stand. popfido's larger q8 lift (2.07x→2.36x
+on 14B) is on short-generation GSM8K-style runs where the draft is a bigger
+round fraction. The path to ≥2x non-degenerate remains the §7 overhead
+work (Metal kernels / fixed-shape compile), with q8 draft as a compounding
++5–9 % that is already banked.

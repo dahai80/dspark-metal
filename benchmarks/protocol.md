@@ -183,3 +183,35 @@ uv run dspark-mlx-bench report --runs benchmarks/raw/*.jsonl
 under the 32,768-position guard while covering the full curve (31 boundary
 windows + a final partial window; the acceptance number accumulates all of
 them).
+
+## E1 addendum — draft quantization runs
+
+E1 (results §8) measures load-time q8 draft quantization
+(`--draft-quant-bits 8`, group size 64, whole draft including
+embed_tokens/lm_head via `nn.QuantizedEmbedding`/`nn.QuantizedLinear`) and a
+variant that quantizes only backbone+heads while rebinding the draft's bf16
+embed/lm_head to the target's audit-verified identical tensors
+(`--draft-reuse-target-embeddings`). Protocol deltas vs U7:
+
+- **Window: 0–8k, not 32k.** Per U7's honest-notes finding, the 0–8k range is
+  the non-degenerate regime (before ignore-EOS repetition inflates tau);
+  it is also 4x cheaper. E1 dspark runs use `--max-new-tokens 8200` (8,199
+  measured tokens ≥ the 8,192 cumulative checkpoint).
+- **Baselines and bf16-draft comparators are NOT re-run.** They are the 0–8k
+  cumulative stats recomputed from the stored per-window records of the U7
+  32k runs (same prompt sha, temp 0, seed 0, ignore-eos — verified
+  comparable): tags `gate-32k` (8B bf16), `4bit-32k` (8B 4-bit),
+  `14b-32k-r3`/`14b-32k-r2` (14B). New q8 runs live in
+  `benchmarks/raw/e1-q8.jsonl` (tags `e1-8b-q8`, `e1-8b-q8-reuse`,
+  `e1-4bit-q8`, `e1-14b-q8`).
+- **Interference control:** `WallpaperAerialsExtension` + `VTDecoderXPCService`
+  were actively decoding at session start and were SIGSTOPped (with
+  `photoanalysisd`/`mediaanalysisd`) for the whole measurement session,
+  SIGCONTed after.
+- **Acceptance-losslessness check** (before any benchmark): Qwen3-4B,
+  10 prompts x 256 tokens, threshold 0. Greedy (temp 0) token streams
+  bf16-draft vs q8-draft, pooled tau at temp 0 and temp 1.0 (fixed seeds),
+  and distinct-4-gram. Quantization shifts draft proposal probabilities, but
+  the rejection-sampling accept/residual math guarantees the *output*
+  distribution follows the target regardless of draft quality — tau is the
+  only thing allowed to move, and it moved <2%.

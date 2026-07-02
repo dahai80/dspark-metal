@@ -439,9 +439,14 @@ def run_dspark_benchmark(args: argparse.Namespace) -> dict[str, Any]:
     generator = DSparkGenerator(
         target_model=args.target,
         draft_model=args.draft,
+        draft_quant_bits=args.draft_quant_bits,
+        draft_quant_group_size=args.draft_quant_group_size,
+        draft_reuse_target_embeddings=args.draft_reuse_target_embeddings,
         seed=args.seed,
         target_model_config=model_config,
     )
+    if generator.draft_quantization is not None:
+        print(f"[quant] draft quantization: {generator.draft_quantization}", flush=True)
     prompt_tokens = generator.encode_prompt(prompt_text)
     prompt_len = int(prompt_tokens.shape[0])
     enforce_rope_guard(
@@ -721,6 +726,15 @@ def build_run_record(
             "confidence_threshold": args.threshold if mode == "dspark" else None,
             "verify_mode": args.verify_mode if mode == "dspark" else None,
             "verify_chunk_size": args.verify_chunk_size if mode == "dspark" else None,
+            "draft_quant_bits": (
+                args.draft_quant_bits if mode == "dspark" else None
+            ),
+            "draft_quant_group_size": (
+                args.draft_quant_group_size if mode == "dspark" else None
+            ),
+            "draft_reuse_target_embeddings": (
+                args.draft_reuse_target_embeddings if mode == "dspark" else None
+            ),
             "seed": args.seed,
             "ignore_eos": args.ignore_eos,
             "window_size": args.window_size,
@@ -760,6 +774,10 @@ def run_label(run: dict[str, Any]) -> str:
     ]
     if run["mode"] == "dspark":
         parts.append(f"thr{config['confidence_threshold']:g}")
+        if config.get("draft_quant_bits"):
+            parts.append(f"draft-q{config['draft_quant_bits']}")
+        if config.get("draft_reuse_target_embeddings"):
+            parts.append("reuse-embed")
     if run.get("tag"):
         parts.append(run["tag"])
     return " ".join(parts)
@@ -959,6 +977,26 @@ def build_parser() -> argparse.ArgumentParser:
     )
     run_parser.add_argument(
         "--verify-mode", choices=("full", "lazy-logits"), default="full"
+    )
+    run_parser.add_argument(
+        "--draft-quant-bits",
+        type=int,
+        choices=(4, 8),
+        default=None,
+        help="Quantize the draft at load time to this many bits (dspark mode).",
+    )
+    run_parser.add_argument(
+        "--draft-quant-group-size",
+        type=int,
+        default=64,
+        help="Quantization group size for --draft-quant-bits.",
+    )
+    run_parser.add_argument(
+        "--draft-reuse-target-embeddings",
+        action="store_true",
+        help="Rebind draft embed_tokens/lm_head to the target's bf16 tensors "
+        "(audit-verified identical); with --draft-quant-bits, quantizes only "
+        "backbone+heads and keeps the shared embeddings bf16.",
     )
     run_parser.add_argument("--verify-chunk-size", type=int, default=4)
     run_parser.add_argument("--seed", type=int, default=0)

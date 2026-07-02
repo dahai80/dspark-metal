@@ -40,10 +40,19 @@ class DraftArgs:
     attention_dropout: float = 0.0
     rope_scaling: dict | None = None
     block_size: int = 16
-    dflash_config: dict | None = None
+    dspark_config: dict | None = None
 
     @classmethod
     def from_dict(cls, config: dict[str, Any]) -> "DraftArgs":
+        config = dict(config)
+        if "rope_theta" not in config:
+            # transformers 5.x nests rope settings under rope_parameters.
+            rope_parameters = config.get("rope_parameters") or {}
+            if "rope_theta" in rope_parameters:
+                config["rope_theta"] = rope_parameters["rope_theta"]
+        if "dspark_config" not in config and "dflash_config" in config:
+            # Legacy skeleton key; dspark_mlx.convert emits "dspark_config".
+            config["dspark_config"] = config["dflash_config"]
         keys = {
             "model_type",
             "hidden_size",
@@ -61,7 +70,7 @@ class DraftArgs:
             "attention_dropout",
             "rope_scaling",
             "block_size",
-            "dflash_config",
+            "dspark_config",
         }
         return cls(**{key: config[key] for key in keys if key in config})
 
@@ -192,7 +201,7 @@ class DSparkDraftModel(nn.Module):
         super().__init__()
         self.args = args
         self.layers = [DSparkDecoderLayer(args) for _ in range(args.num_hidden_layers)]
-        self.target_layer_ids = list(args.dflash_config["target_layer_ids"])
+        self.target_layer_ids = list(args.dspark_config["target_layer_ids"])
         self.fc = nn.Linear(
             len(self.target_layer_ids) * args.hidden_size,
             args.hidden_size,
@@ -201,7 +210,7 @@ class DSparkDraftModel(nn.Module):
         self.hidden_norm = nn.RMSNorm(args.hidden_size, eps=args.rms_norm_eps)
         self.norm = nn.RMSNorm(args.hidden_size, eps=args.rms_norm_eps)
         self.block_size = args.block_size
-        self.mask_token_id = int(args.dflash_config["mask_token_id"])
+        self.mask_token_id = int(args.dspark_config["mask_token_id"])
         self.attention_mask_mode = "none"
 
     def make_cache(self) -> list[cache_lib.KVCache]:

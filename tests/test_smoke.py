@@ -77,7 +77,12 @@ def test_pyproject_entry_points_resolve():
 
     pyproject = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text())
     scripts = pyproject["project"]["scripts"]
-    assert set(scripts) == {"dspark-mlx", "dspark-mlx-bench", "dspark-mlx-chat"}
+    assert set(scripts) == {
+        "dspark-mlx",
+        "dspark-mlx-bench",
+        "dspark-mlx-chat",
+        "dspark-mlx-convert",
+    }
     for name, target in scripts.items():
         module_name, func_name = target.split(":")
         module = importlib.import_module(module_name)

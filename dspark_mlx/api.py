@@ -14,7 +14,9 @@ from .runtime import dspark_generate, dspark_generate_stream
 
 
 DEFAULT_TARGET_MODEL = "mlx-community/Qwen3-4B-bf16"
-DEFAULT_DRAFT_MODEL = "z-lab/Qwen3-4B-DFlash-b16"
+# Local directory produced by `dspark-mlx-convert deepseek-ai/dspark_qwen3_4b_block7
+# --target mlx-community/Qwen3-4B-bf16` (see dspark_mlx.convert).
+DEFAULT_DRAFT_MODEL = "models/dspark_qwen3_4b_block7-mlx"
 
 
 @dataclass

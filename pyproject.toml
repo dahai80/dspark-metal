@@ -37,6 +37,7 @@ dependencies = [
 dspark-mlx = "dspark_mlx.cli:main"
 dspark-mlx-bench = "dspark_mlx.benchmark_cli:main"
 dspark-mlx-chat = "dspark_mlx.chat_cli:main"
+dspark-mlx-convert = "dspark_mlx.convert:main"
 
 [project.optional-dependencies]
 dev = [
@@ -48,3 +49,8 @@ bench = [
 
 [tool.setuptools.packages.find]
 include = ["dspark_mlx*"]
+
+[tool.pytest.ini_options]
+markers = [
+    "integration: exercises the real multi-GB cached checkpoints (deselect with -m 'not integration')",
+]

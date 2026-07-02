@@ -9,3 +9,4 @@ dist/
 *.egg-info/
 .pytest_cache/
 harness/goldens/*.npz
+harness/traces/

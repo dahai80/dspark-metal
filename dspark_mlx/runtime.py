@@ -575,17 +575,28 @@ def _emit_trace(
     """
     draft_probs_at: list[float] = []
     target_probs_at: list[float] = []
+    if verify_logits is None:
+        assert verify_norm_hidden is not None
+        verify_logits = target.lm_head_logits(verify_norm_hidden)
     if proposal_len > 0:
         token_arr = mx.array(drafted[:proposal_len], dtype=mx.uint32)[None]
         if p_draft is None:
             p_draft = logits_to_probs(corrected_logits[:, :proposal_len, :], temperature)
         draft_probs_at = gather_token_probs(p_draft, token_arr)[0].tolist()
         if p_target is None:
-            if verify_logits is None:
-                assert verify_norm_hidden is not None
-                verify_logits = target.lm_head_logits(verify_norm_hidden)
             p_target = logits_to_probs(verify_logits, temperature)
         target_probs_at = gather_token_probs(p_target[:, :-1, :], token_arr)[0].tolist()
+    # Top-k target logits per verify position (divergence gap analysis in the
+    # U5 harness: a near-tie top-2 gap at a greedy divergence indicates a
+    # dispatch-divergence tie-flip rather than a real bug).
+    top_k = min(4, int(verify_logits.shape[-1]))
+    round_logits = verify_logits[0].astype(mx.float32)
+    part_ids = mx.argpartition(-round_logits, kth=top_k - 1, axis=-1)[:, :top_k]
+    part_vals = mx.take_along_axis(round_logits, part_ids, axis=-1)
+    order = mx.argsort(-part_vals, axis=-1)
+    verify_top_ids = mx.take_along_axis(part_ids, order, axis=-1)
+    verify_top_logits = mx.take_along_axis(part_vals, order, axis=-1)
+    mx.eval(verify_top_ids, verify_top_logits)
     trace_hook(
         {
             "round": round_idx,
@@ -603,6 +614,8 @@ def _emit_trace(
             "bonus_token": bonus_token,
             "committed_tokens": list(committed),
             "terminated_by_stop_token": terminated_by_stop_token,
+            "verify_top_ids": verify_top_ids.tolist(),
+            "verify_top_logits": verify_top_logits.tolist(),
         }
     )
 

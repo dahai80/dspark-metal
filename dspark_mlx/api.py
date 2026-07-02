@@ -55,10 +55,14 @@ class DSparkGenerator:
         self.draft: DSparkDraftModel
         self.draft, self.draft_path = load_draft_model(draft_model)
 
-        if draft_attention_mask == "auto":
-            draft_attention_mask = "none"
-        self.draft_attention_mask = draft_attention_mask
-        self.draft.attention_mask_mode = draft_attention_mask
+        # DSpark draft attention is always bidirectional over [ctx; block]
+        # (reference convention); the skeleton's causal-mask knob is gone.
+        if draft_attention_mask not in ("auto", "none"):
+            raise ValueError(
+                "DSpark draft attention is always bidirectional; "
+                f"draft_attention_mask={draft_attention_mask!r} is not supported."
+            )
+        self.draft_attention_mask = "none"
         self.draft_quantization = maybe_quantize_draft_model(
             self.draft,
             bits=draft_quant_bits,

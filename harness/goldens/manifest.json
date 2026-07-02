@@ -1,0 +1,319 @@
+{
+  "dspark_repo": "deepseek-ai/dspark_qwen3_4b_block7",
+  "target_repo": "Qwen/Qwen3-4B",
+  "seeds": {
+    "global": 0,
+    "ctx": 1234,
+    "prev_ids": 4321,
+    "tiny_init": 7
+  },
+  "torch": "2.9.1",
+  "dtype": "float32",
+  "device": "cpu",
+  "attn_implementation": "eager",
+  "files": {
+    "truncated_2layer.npz": {
+      "sha256": "aeecdd17dcdc0756f1371127bf7498e256659521e61ff47ba9b32a9969093718",
+      "bytes": 603449,
+      "keys": {
+        "config_json": [],
+        "ctx1": [
+          1,
+          5,
+          128
+        ],
+        "ids1": [
+          1,
+          3
+        ],
+        "hidden1": [
+          1,
+          3,
+          64
+        ],
+        "ctx2": [
+          1,
+          2,
+          128
+        ],
+        "ids2": [
+          1,
+          3
+        ],
+        "hidden2": [
+          1,
+          3,
+          64
+        ],
+        "prev_ids": [
+          1,
+          3
+        ],
+        "markov_bias": [
+          1,
+          3,
+          512
+        ],
+        "confidence_logits": [
+          1,
+          3
+        ],
+        "base_logits2": [
+          1,
+          3,
+          512
+        ],
+        "sd.embed_tokens.weight": [
+          512,
+          64
+        ],
+        "sd.layers.0.self_attn.q_proj.weight": [
+          64,
+          64
+        ],
+        "sd.layers.0.self_attn.k_proj.weight": [
+          32,
+          64
+        ],
+        "sd.layers.0.self_attn.v_proj.weight": [
+          32,
+          64
+        ],
+        "sd.layers.0.self_attn.o_proj.weight": [
+          64,
+          64
+        ],
+        "sd.layers.0.self_attn.q_norm.weight": [
+          16
+        ],
+        "sd.layers.0.self_attn.k_norm.weight": [
+          16
+        ],
+        "sd.layers.0.mlp.gate_proj.weight": [
+          128,
+          64
+        ],
+        "sd.layers.0.mlp.up_proj.weight": [
+          128,
+          64
+        ],
+        "sd.layers.0.mlp.down_proj.weight": [
+          64,
+          128
+        ],
+        "sd.layers.0.input_layernorm.weight": [
+          64
+        ],
+        "sd.layers.0.post_attention_layernorm.weight": [
+          64
+        ],
+        "sd.layers.1.self_attn.q_proj.weight": [
+          64,
+          64
+        ],
+        "sd.layers.1.self_attn.k_proj.weight": [
+          32,
+          64
+        ],
+        "sd.layers.1.self_attn.v_proj.weight": [
+          32,
+          64
+        ],
+        "sd.layers.1.self_attn.o_proj.weight": [
+          64,
+          64
+        ],
+        "sd.layers.1.self_attn.q_norm.weight": [
+          16
+        ],
+        "sd.layers.1.self_attn.k_norm.weight": [
+          16
+        ],
+        "sd.layers.1.mlp.gate_proj.weight": [
+          128,
+          64
+        ],
+        "sd.layers.1.mlp.up_proj.weight": [
+          128,
+          64
+        ],
+        "sd.layers.1.mlp.down_proj.weight": [
+          64,
+          128
+        ],
+        "sd.layers.1.input_layernorm.weight": [
+          64
+        ],
+        "sd.layers.1.post_attention_layernorm.weight": [
+          64
+        ],
+        "sd.norm.weight": [
+          64
+        ],
+        "sd.fc.weight": [
+          64,
+          128
+        ],
+        "sd.hidden_norm.weight": [
+          64
+        ],
+        "sd.lm_head.weight": [
+          512,
+          64
+        ],
+        "sd.markov_head.markov_w1.weight": [
+          512,
+          8
+        ],
+        "sd.markov_head.markov_w2.weight": [
+          512,
+          8
+        ],
+        "sd.confidence_head.proj.weight": [
+          1,
+          72
+        ],
+        "sd.confidence_head.proj.bias": [
+          1
+        ]
+      }
+    },
+    "full_synthetic.npz": {
+      "sha256": "dfb80e48895b0724286f66e99754068c5f47be67276d475ee6d12574897abf3e",
+      "bytes": 8816217,
+      "keys": {
+        "anchor_token": [],
+        "mask_token_id": [],
+        "cache_len": [],
+        "start": [],
+        "ctx_len": [],
+        "block_size": [],
+        "draft_ids": [
+          1,
+          7
+        ],
+        "position_ids": [
+          1,
+          18
+        ],
+        "ctx": [
+          1,
+          11,
+          12800
+        ],
+        "noise_embedding": [
+          1,
+          7,
+          2560
+        ],
+        "ctx_proj": [
+          1,
+          11,
+          2560
+        ],
+        "hidden": [
+          1,
+          7,
+          2560
+        ],
+        "base_logits": [
+          1,
+          7,
+          151936
+        ],
+        "prev_ids": [
+          1,
+          7
+        ],
+        "markov_bias": [
+          1,
+          7,
+          151936
+        ],
+        "confidence_logits": [
+          1,
+          7
+        ],
+        "layer_hidden_0": [
+          1,
+          7,
+          2560
+        ],
+        "layer_hidden_1": [
+          1,
+          7,
+          2560
+        ],
+        "layer_hidden_2": [
+          1,
+          7,
+          2560
+        ],
+        "layer_hidden_3": [
+          1,
+          7,
+          2560
+        ],
+        "layer_hidden_4": [
+          1,
+          7,
+          2560
+        ]
+      }
+    },
+    "real_target_ctx.npz": {
+      "sha256": "fcdbbe4f6c0ee469ec6c113d7667b83cc0054a383ae5892e861ac0f09d1a5b80",
+      "bytes": 8650177,
+      "keys": {
+        "prompt": [],
+        "input_ids": [
+          1,
+          19
+        ],
+        "target_layer_ids": [
+          5
+        ],
+        "anchor_token": [],
+        "mask_token_id": [],
+        "block_size": [],
+        "draft_ids": [
+          1,
+          7
+        ],
+        "ctx": [
+          1,
+          19,
+          12800
+        ],
+        "hidden": [
+          1,
+          7,
+          2560
+        ],
+        "base_logits": [
+          1,
+          7,
+          151936
+        ],
+        "sampled_tokens": [
+          1,
+          7
+        ],
+        "corrected_logits": [
+          1,
+          7,
+          151936
+        ],
+        "prev_ids": [
+          1,
+          7
+        ],
+        "confidence_logits": [
+          1,
+          7
+        ]
+      }
+    }
+  },
+  "transformers": "5.10.2"
+}

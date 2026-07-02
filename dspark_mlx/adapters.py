@@ -133,12 +133,18 @@ class Qwen3TargetAdapter(MLXTargetAdapter):
         cache: list[Any],
         layer_ids: list[int],
     ) -> tuple[mx.array, mx.array]:
+        # Tap convention (reference extract_context_feature): layer_id maps to
+        # the *output of* decoder layer layer_id (HF hidden_states[layer_id+1]);
+        # -1 means the embedding output. layer_ids are strictly increasing, so
+        # collecting in forward order preserves the concat order.
         text_model = model.model
         hidden_states = text_model.embed_tokens(inputs)
         mask = qwen3.create_attention_mask(hidden_states, cache[0])
 
         selected_hidden_states: list[mx.array] = []
         target_layer_ids = set(layer_ids)
+        if -1 in target_layer_ids:
+            selected_hidden_states.append(hidden_states)
         for idx, (layer, layer_cache) in enumerate(zip(text_model.layers, cache)):
             hidden_states = layer(hidden_states, mask=mask, cache=layer_cache)
             if idx in target_layer_ids:

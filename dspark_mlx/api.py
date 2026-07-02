@@ -47,11 +47,14 @@ class DSparkGenerator:
         draft_quant_bits: int | None = None,
         draft_quant_group_size: int = 64,
         seed: int = 0,
+        target_model_config: dict[str, Any] | None = None,
     ):
         mx.random.seed(seed)
         self.requested_target_model = target_model
         self.requested_draft_model = draft_model
-        self.target: LoadedTargetModel = load_target_model(target_model)
+        self.target: LoadedTargetModel = load_target_model(
+            target_model, model_config=target_model_config
+        )
         self.draft: DSparkDraftModel
         self.draft, self.draft_path = load_draft_model(draft_model)
 

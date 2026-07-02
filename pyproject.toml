@@ -43,9 +43,6 @@ dspark-mlx-convert = "dspark_mlx.convert:main"
 dev = [
     "pytest",
 ]
-bench = [
-    "datasets",
-]
 
 [tool.setuptools.packages.find]
 include = ["dspark_mlx*"]

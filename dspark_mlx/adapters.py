@@ -288,7 +288,10 @@ class LoadedTargetModel:
         return self.adapter.cache_summary(cache)
 
 
-def load_target_model(path_or_repo: str) -> LoadedTargetModel:
+def load_target_model(
+    path_or_repo: str,
+    model_config: dict[str, Any] | None = None,
+) -> LoadedTargetModel:
     base_path = resolve_model_path(path_or_repo)
     config = json.loads((base_path / "config.json").read_text())
     model_type = config.get("model_type")
@@ -305,7 +308,9 @@ def load_target_model(path_or_repo: str) -> LoadedTargetModel:
 
     adapter = adapter_cls()
     resolved_model_path = adapter.resolve_target_model_path(path_or_repo)
-    model, tokenizer = load(str(resolved_model_path))
+    # model_config entries (e.g. a rope_scaling YaRN override for exploratory
+    # long-context benchmarks) are merged over the checkpoint's config.json.
+    model, tokenizer = load(str(resolved_model_path), model_config=model_config)
     return LoadedTargetModel(
         requested_model=path_or_repo,
         resolved_model_path=resolved_model_path,

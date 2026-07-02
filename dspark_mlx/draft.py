@@ -291,6 +291,25 @@ class DSparkDraftModel(nn.Module):
         else:
             self.confidence_head = None
 
+        # STS calibration temperatures (paper §3.2.1), written into the
+        # converted model's config.json by scripts/calibrate.py. The runtime
+        # divides confidence logits by these before sigmoid + threshold;
+        # None (uncalibrated checkpoint) keeps raw confidences.
+        sts_temperatures = dspark_config.get("sts_temperatures")
+        if sts_temperatures is not None:
+            sts_temperatures = [float(t) for t in sts_temperatures]
+            if len(sts_temperatures) != self.block_size:
+                raise ValueError(
+                    f"dspark_config.sts_temperatures has {len(sts_temperatures)} "
+                    f"entries but block_size is {self.block_size}"
+                )
+            if any(t <= 0.0 for t in sts_temperatures):
+                raise ValueError(
+                    "dspark_config.sts_temperatures must all be positive, got "
+                    f"{sts_temperatures}"
+                )
+        self.sts_temperatures: list[float] | None = sts_temperatures
+
     def make_cache(self) -> list[cache_lib.KVCache]:
         return [cache_lib.KVCache() for _ in self.layers]
 

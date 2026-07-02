@@ -103,15 +103,33 @@ def confident_prefix_length(
     confidence_logits: mx.array | None,
     block_size: int,
     threshold: float,
+    sts_temperatures: list[float] | None = None,
 ) -> int:
     """Reference ``_confident_prefix_length``: length of the prefix whose
     sigmoid(confidence) >= threshold. threshold <= 0 (or no confidence head)
     -> the full block; the FIRST sub-threshold position truncates there, so a
     sub-threshold position 0 yields an empty proposal.
+
+    When STS temperatures are present (U6 calibration, paper §3.2.1) the
+    confidence logits are divided per-position by them before the sigmoid,
+    so the threshold compares against *calibrated* survival confidences.
+    Temperature scaling is monotone per position, hence order-preserving;
+    with ``sts_temperatures=None`` behavior is byte-identical to before.
     """
     if confidence_logits is None or threshold <= 0.0:
         return int(block_size)
-    below = (mx.sigmoid(confidence_logits[0]) < threshold).tolist()
+    logits_row = confidence_logits[0]
+    if sts_temperatures is not None:
+        length = int(logits_row.shape[-1])
+        if length > len(sts_temperatures):
+            raise ValueError(
+                f"confidence logits have {length} positions but only "
+                f"{len(sts_temperatures)} STS temperatures are available"
+            )
+        logits_row = logits_row / mx.array(
+            sts_temperatures[:length], dtype=logits_row.dtype
+        )
+    below = (mx.sigmoid(logits_row) < threshold).tolist()
     for idx, flag in enumerate(below):
         if flag:
             return idx
@@ -351,6 +369,10 @@ def dspark_generate_stream(
         )
         streamed_len = len(output_tokens)
 
+    # STS calibration temps (dspark_config.sts_temperatures, fitted by
+    # scripts/calibrate.py); absent on fakes/uncalibrated drafts -> None.
+    sts_temperatures = getattr(draft, "sts_temperatures", None)
+
     decode_start = time.perf_counter()
     round_idx = 0
     while not finished and start < total_max_tokens:
@@ -367,7 +389,10 @@ def dspark_generate_stream(
             keys=keys,
         )
         proposal_len = confident_prefix_length(
-            confidence_logits, block_size, confidence_threshold
+            confidence_logits,
+            block_size,
+            confidence_threshold,
+            sts_temperatures=sts_temperatures,
         )
         proposal_len = min(proposal_len, proposal_cap)
         add_profile_elapsed(profile_times, "draft_time_s", draft_start)

@@ -13,9 +13,14 @@ from .sampling import (
     sample_residual,
     speculative_accept,
 )
+from .sts import apply_sts, fit_sts, load_sts_temperatures, save_sts_temperatures
 
 __all__ = [
     "DSparkGenerator",
+    "apply_sts",
+    "fit_sts",
+    "load_sts_temperatures",
+    "save_sts_temperatures",
     "DSparkResult",
     "DSparkStreamEvent",
     "DSparkDraftModel",

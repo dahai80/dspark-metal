@@ -1,0 +1,82 @@
+{
+  "temps": [
+    1.72839,
+    1.817286,
+    1.414214,
+    1.72839,
+    0.995505,
+    1.524711,
+    1.37919
+  ],
+  "block_size": 7,
+  "acceptance": {
+    "num_prompts": 40,
+    "num_rounds": 1997,
+    "mean_accepted_drafts_per_round": 3.7776664997496243,
+    "mean_proposal_len": 7.0,
+    "draft_acceptance_rate": 0.5396666428213749,
+    "tau_mean_committed_per_round": 4.777666499749625
+  },
+  "metadata": {
+    "fitted_at": "2026-07-02T02:00:36+00:00",
+    "target_model": "mlx-community/Qwen3-4B-bf16",
+    "dtype": "bfloat16",
+    "temperature": 1.0,
+    "confidence_threshold": 0.0,
+    "prompt_selection_seed": 1,
+    "num_fit_rounds": 1037,
+    "num_eval_rounds": 960,
+    "grid": {
+      "min": 0.2,
+      "max": 10.0,
+      "size": 158,
+      "spacing": "log"
+    },
+    "eval_ece_raw": 0.08215134084113433,
+    "eval_ece_calibrated": 0.04280659994401817
+  },
+  "eval": {
+    "raw_mean": {
+      "ece": 0.08215134084113433,
+      "brier": 0.13797244487156507,
+      "pred_mean": 0.6550702112691583,
+      "target_mean": 0.5757485475942201,
+      "auroc": 0.8763077443176112
+    },
+    "cal_mean": {
+      "ece": 0.04280659994401817,
+      "brier": 0.12799857811773607,
+      "pred_mean": 0.5582483504402155,
+      "target_mean": 0.5757485475942201,
+      "auroc": 0.8772801156657383
+    },
+    "raw_pooled": {
+      "count": 6713,
+      "ece": 0.07932166367493831,
+      "auroc": 0.8995243251885984,
+      "brier": 0.13797244487156507
+    },
+    "cal_pooled": {
+      "count": 6713,
+      "ece": 0.021876238906467456,
+      "auroc": 0.9000624573019173,
+      "brier": 0.1279985781177361
+    }
+  },
+  "fit": {
+    "raw_mean": {
+      "ece": 0.09086803656622769,
+      "brier": 0.1254127863963993,
+      "pred_mean": 0.5978172364778641,
+      "target_mean": 0.5077984817115252,
+      "auroc": 0.906750157755828
+    },
+    "cal_mean": {
+      "ece": 0.03139378501879144,
+      "brier": 0.1129547665920415,
+      "pred_mean": 0.520850520423088,
+      "target_mean": 0.5077984817115252,
+      "auroc": 0.9057292520920152
+    }
+  }
+}

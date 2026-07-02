@@ -1,6 +1,26 @@
+"""DSpark decode loop: draft -> confidence-pruned verify -> rejection
+sampling -> KV rollback.
+
+Mirrors the PyTorch reference:
+- refs/deepspec/deepspec/eval/base_evaluator.py ``generate_decoding_sample``
+  and ``verify_draft_tokens`` (loop structure, acceptance math, stop-token
+  truncation, target-cache crop-to-committed).
+- refs/deepspec/deepspec/eval/dspark/draft_ops.py (parallel block forward,
+  serial Markov sampling, ``_confident_prefix_length`` static threshold,
+  draft-cache crop that retains ctx K/V and drops only block positions).
+
+Invariants (batch=1 throughout):
+- ``start`` counts committed tokens including the prompt; ``output_tokens``
+  always holds ``start + 1`` tokens, the last being the current anchor whose
+  K/V is *not* yet in the target cache.
+- After every round the target cache offset equals ``start`` (per layer) and
+  the draft cache offset equals ``start`` as well (ctx K/V of the committed
+  prefix; block K/V cropped each round).
+"""
+
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 import time
 from typing import Any
@@ -9,6 +29,23 @@ import mlx.core as mx
 
 from .adapters import LoadedTargetModel
 from .draft import DSparkDraftModel
+from .sampling import (
+    DRAFT_PROB_CLAMP,
+    GREEDY_TEMP_EPS,
+    KeySequence,
+    gather_token_probs,
+    logits_to_probs,
+    sample_from_logits,
+    sample_from_probs,
+    sample_residual,
+    speculative_accept,
+)
+
+VERIFY_MODES = ("full", "lazy-logits")
+
+# Optional per-round trace callback; receives one dict per decode round with
+# the fields U5's golden-trace comparison needs (see _emit_trace).
+TraceHook = Callable[[dict[str, Any]], None]
 
 
 @dataclass
@@ -20,12 +57,10 @@ class DSparkRuntimeEvent:
 
 
 def sample_tokens(logits: mx.array, temperature: float) -> mx.array:
+    """Legacy helper (kept for the public API surface): sample [..., V] logits."""
     vocab_size = logits.shape[-1]
     flat = logits.reshape(-1, vocab_size)
-    if temperature < 1e-5:
-        sampled = mx.argmax(flat, axis=-1)
-    else:
-        sampled = mx.random.categorical(flat / temperature)
+    sampled = sample_from_logits(flat, temperature)
     return sampled.reshape(logits.shape[:-1]).astype(mx.uint32)
 
 
@@ -47,13 +82,6 @@ def longest_prefix_match(draft_tokens: list[int], verifier_tokens: list[int]) ->
     return matched
 
 
-def stop_position(tokens: list[int], start_idx: int, stop_token_ids: set[int]) -> int | None:
-    for idx in range(start_idx, len(tokens)):
-        if tokens[idx] in stop_token_ids:
-            return idx
-    return None
-
-
 def peak_memory_gb() -> float:
     return mx.get_peak_memory() / 1e9
 
@@ -71,248 +99,188 @@ def add_profile_elapsed(
         profile[key] = profile.get(key, 0.0) + time.perf_counter() - start
 
 
-def verify_block_stream(
-    target: LoadedTargetModel,
-    target_cache: list[Any],
-    block_tokens: list[int],
+def confident_prefix_length(
+    confidence_logits: mx.array | None,
+    block_size: int,
+    threshold: float,
+) -> int:
+    """Reference ``_confident_prefix_length``: length of the prefix whose
+    sigmoid(confidence) >= threshold. threshold <= 0 (or no confidence head)
+    -> the full block; the FIRST sub-threshold position truncates there, so a
+    sub-threshold position 0 yields an empty proposal.
+    """
+    if confidence_logits is None or threshold <= 0.0:
+        return int(block_size)
+    below = (mx.sigmoid(confidence_logits[0]) < threshold).tolist()
+    for idx, flag in enumerate(below):
+        if flag:
+            return idx
+    return int(block_size)
+
+
+def draft_block(
+    draft: DSparkDraftModel,
+    anchor_token: int,
+    ctx_taps: mx.array,
+    draft_cache: list[Any],
     temperature: float,
-    layer_ids: list[int],
-) -> tuple[int, int, mx.array]:
-    verified_hidden_steps: list[mx.array] = []
-    for idx, token in enumerate(block_tokens):
-        logits_step, hidden_step = target.forward_with_hidden_states(
-            mx.array([[token]], dtype=mx.uint32),
-            target_cache,
-            layer_ids,
+    keys: KeySequence,
+) -> tuple[list[int], mx.array, mx.array | None]:
+    """One parallel block forward + serial Markov sampling round.
+
+    Reference: ``forward_dspark_draft_block`` + ``sample_block_tokens`` +
+    ``_predict_confidence_logits``. The draft cache receives ctx+block K/V;
+    the block positions are cropped here so the cache retains exactly the
+    rotated ctx K/V of the committed prefix across rounds.
+
+    Returns ``(drafted_tokens, corrected_logits [1, B, V], confidence_logits
+    [1, B] | None)`` where corrected logits are post-Markov-bias (the sampled
+    distribution the acceptance ratio must use).
+    """
+    block_size = draft.block_size
+    _, noise_embedding = draft.block_inputs(
+        mx.array([anchor_token], dtype=mx.uint32)
+    )
+    hidden = draft(noise_embedding, ctx_taps, cache=draft_cache)
+    base_logits = draft.compute_logits(hidden)
+
+    step_keys = keys.split(block_size)
+    markov_head = getattr(draft, "markov_head", None)
+    prev_tokens = mx.array([anchor_token], dtype=mx.uint32)
+    sampled_steps: list[mx.array] = []
+    corrected_steps: list[mx.array] = []
+    for step in range(block_size):
+        step_logits = base_logits[:, step, :]
+        if markov_head is not None:
+            step_logits = step_logits + markov_head.step_bias(prev_tokens)
+        corrected_steps.append(step_logits[:, None, :])
+        sampled = sample_from_logits(step_logits, temperature, key=step_keys[step])
+        sampled_steps.append(sampled[:, None])
+        prev_tokens = sampled
+
+    sampled_tokens = mx.concatenate(sampled_steps, axis=1)  # [1, B]
+    corrected_logits = mx.concatenate(corrected_steps, axis=1)  # [1, B, V]
+
+    # Confidence features use the token *preceding* each position:
+    # [anchor, x_1 .. x_{B-1}] (reference _predict_confidence_logits).
+    confidence_prev = mx.concatenate(
+        [mx.array([[anchor_token]], dtype=mx.uint32), sampled_tokens[:, :-1]],
+        axis=1,
+    )
+    confidence_logits = draft.confidence_logits(hidden, confidence_prev)
+
+    if confidence_logits is not None:
+        mx.eval(sampled_tokens, confidence_logits)
+    else:
+        mx.eval(sampled_tokens)
+    trim_draft_cache(draft_cache, block_size)
+    drafted = [int(token) for token in sampled_tokens[0].tolist()]
+    return drafted, corrected_logits, confidence_logits
+
+
+def verify_greedy_from_posterior(
+    drafted: list[int],
+    posterior: list[int],
+) -> tuple[int, int]:
+    """temperature==0 fast path: with one-hot probs the acceptance math
+    degenerates to exact argmax matching, and both the residual bonus (on
+    rejection) and the p_t bonus (all accepted) are the target argmax at the
+    first divergent / final position — i.e. ``posterior[n]``.
+    """
+    num_draft = len(drafted)
+    matched = longest_prefix_match(drafted, posterior[:num_draft])
+    return matched, posterior[matched]
+
+
+def verify_lazy_greedy(
+    target: LoadedTargetModel,
+    norm_hidden: mx.array,
+    drafted: list[int],
+    chunk_size: int,
+) -> tuple[int, int]:
+    """Chunked lm_head greedy verify with early exit past the first mismatch."""
+    num_draft = len(drafted)
+    chunk = max(1, chunk_size)
+    accepted = 0
+    for chunk_start in range(0, num_draft + 1, chunk):
+        chunk_end = min(chunk_start + chunk, num_draft + 1)
+        posterior = mx.argmax(
+            target.lm_head_logits(norm_hidden[:, chunk_start:chunk_end, :]),
+            axis=-1,
         )
-        next_token_tensor = sample_tokens(logits_step[:, -1, :], temperature)
-        mx.eval(next_token_tensor, hidden_step)
-        next_token = int(next_token_tensor.item())
-        verified_hidden_steps.append(hidden_step)
-
-        if idx == len(block_tokens) - 1:
-            return len(block_tokens), next_token, mx.concatenate(verified_hidden_steps, axis=1)
-
-        if next_token != block_tokens[idx + 1]:
-            return idx + 1, next_token, mx.concatenate(verified_hidden_steps, axis=1)
-
-    raise RuntimeError("Streaming verifier reached an impossible state.")
-
-
-def verify_block_parallel_replay(
-    target: LoadedTargetModel,
-    target_cache: list[Any],
-    block_tokens: list[int],
-    draft_block_size: int,
-    temperature: float,
-    layer_ids: list[int],
-    profile: dict[str, float] | None = None,
-) -> tuple[int, int, mx.array]:
-    verifier_start = profile_start(profile)
-    verifier_logits, verifier_hidden = target.forward_with_hidden_states(
-        mx.array(block_tokens, dtype=mx.uint32)[None],
-        target_cache,
-        layer_ids,
-    )
-
-    posterior_tokens = sample_tokens(verifier_logits, temperature)
-    # Do not force the full captured hidden block here. The next draft step only
-    # needs the accepted prefix, and MLX can prune the rejected suffix lazily.
-    mx.eval(posterior_tokens)
-    add_profile_elapsed(
-        profile,
-        "verify_forward_logits_time_s",
-        verifier_start,
-    )
-
-    prefix_start = profile_start(profile)
-    posterior = posterior_tokens[0].tolist()
-    matched = longest_prefix_match(block_tokens[1:], posterior[:-1])
-    accepted_inputs = matched + 1
-    add_profile_elapsed(profile, "verify_prefix_time_s", prefix_start)
-
-    if accepted_inputs < draft_block_size:
-        rollback_start = profile_start(profile)
-        target.rewind_kv_caches(target_cache, draft_block_size - accepted_inputs)
-        add_profile_elapsed(profile, "verify_rollback_time_s", rollback_start)
-
-    return accepted_inputs, posterior[matched], verifier_hidden[:, :accepted_inputs, :]
-
-
-def verify_block_parallel_lazy_logits(
-    target: LoadedTargetModel,
-    target_cache: list[Any],
-    block_tokens: list[int],
-    draft_block_size: int,
-    temperature: float,
-    layer_ids: list[int],
-    logit_chunk_size: int,
-    profile: dict[str, float] | None = None,
-) -> tuple[int, int, mx.array]:
-    state_start = profile_start(profile)
-    norm_hidden_states, verifier_hidden = target.forward_verifier_states(
-        mx.array(block_tokens, dtype=mx.uint32)[None],
-        target_cache,
-        layer_ids,
-    )
-    mx.eval(norm_hidden_states)
-    add_profile_elapsed(profile, "verify_state_time_s", state_start)
-
-    matched = 0
-    accepted_inputs = draft_block_size
-    posterior_token: int | None = None
-    chunk_size = max(1, logit_chunk_size)
-
-    for chunk_start in range(0, draft_block_size, chunk_size):
-        chunk_end = min(chunk_start + chunk_size, draft_block_size)
-        logit_start = profile_start(profile)
-        logits_chunk = target.lm_head_logits(
-            norm_hidden_states[:, chunk_start:chunk_end, :]
-        )
-        posterior_tokens = sample_tokens(logits_chunk, temperature)
-        mx.eval(posterior_tokens)
-        add_profile_elapsed(profile, "verify_lazy_logits_time_s", logit_start)
-
-        prefix_start = profile_start(profile)
-        posterior_chunk = posterior_tokens[0].tolist()
-
-        for local_idx, token in enumerate(posterior_chunk):
+        mx.eval(posterior)
+        for local_idx, token in enumerate(posterior[0].tolist()):
             pos = chunk_start + local_idx
-            if pos == draft_block_size - 1:
-                posterior_token = token
-                accepted_inputs = draft_block_size
+            if pos == num_draft or int(token) != drafted[pos]:
+                return accepted, int(token)
+            accepted += 1
+    raise RuntimeError("Lazy greedy verifier reached an impossible state.")
+
+
+def verify_lazy_accept(
+    target: LoadedTargetModel,
+    norm_hidden: mx.array,
+    drafted: list[int],
+    p_draft: mx.array,
+    temperature: float,
+    key: mx.array | None,
+    chunk_size: int,
+) -> tuple[int, int]:
+    """Chunked lm_head rejection sampling with early exit.
+
+    Consumes RNG keys identically to ``speculative_accept`` (one split into
+    (u_key, bonus_key); the full-length acceptance uniform vector is drawn up
+    front since it does not depend on target logits), so for a given key this
+    makes bit-identical decisions to the full-logits path.
+    """
+    num_draft = len(drafted)
+    if key is not None:
+        u_key, bonus_key = mx.random.split(key)
+    else:
+        u_key = bonus_key = None
+    uniforms = mx.random.uniform(shape=(1, num_draft), key=u_key)
+    token_arr = mx.array(drafted, dtype=mx.uint32)[None]
+    selected_draft = mx.maximum(gather_token_probs(p_draft, token_arr), DRAFT_PROB_CLAMP)
+
+    chunk = max(1, chunk_size)
+    accepted = 0
+    reject_target_row: mx.array | None = None
+    for chunk_start in range(0, num_draft, chunk):
+        chunk_end = min(chunk_start + chunk, num_draft)
+        probs_chunk = logits_to_probs(
+            target.lm_head_logits(norm_hidden[:, chunk_start:chunk_end, :]),
+            temperature,
+        )
+        selected_target = gather_token_probs(probs_chunk, token_arr[:, chunk_start:chunk_end])
+        accept_prob = mx.minimum(
+            selected_target / selected_draft[:, chunk_start:chunk_end], 1.0
+        )
+        accept = uniforms[:, chunk_start:chunk_end] < accept_prob
+        mx.eval(accept)
+        local_accepted = 0
+        for flag in accept[0].tolist():
+            if not flag:
                 break
-
-            if token == block_tokens[pos + 1]:
-                matched += 1
-                continue
-
-            posterior_token = token
-            accepted_inputs = matched + 1
+            local_accepted += 1
+        accepted = chunk_start + local_accepted
+        if local_accepted < (chunk_end - chunk_start):
+            reject_target_row = probs_chunk[:, local_accepted, :]
             break
 
-        if posterior_token is not None:
-            add_profile_elapsed(
-                profile,
-                "verify_prefix_time_s",
-                prefix_start,
-            )
-            break
-        add_profile_elapsed(profile, "verify_prefix_time_s", prefix_start)
-
-    if posterior_token is None:
-        raise RuntimeError("Lazy-logit verifier failed to produce a posterior token.")
-
-    if accepted_inputs < draft_block_size:
-        rollback_start = profile_start(profile)
-        target.rewind_kv_caches(target_cache, draft_block_size - accepted_inputs)
-        add_profile_elapsed(profile, "verify_rollback_time_s", rollback_start)
-
-    return accepted_inputs, posterior_token, verifier_hidden[:, :accepted_inputs, :]
-
-
-def verify_block_parallel_greedy_argmax(
-    target: LoadedTargetModel,
-    target_cache: list[Any],
-    block_tokens: list[int],
-    draft_block_size: int,
-    temperature: float,
-    layer_ids: list[int],
-    profile: dict[str, float] | None = None,
-) -> tuple[int, int, mx.array]:
-    if temperature >= 1e-5:
-        raise ValueError("parallel-greedy-argmax only supports temperature=0.")
-
-    state_start = profile_start(profile)
-    norm_hidden_states, verifier_hidden = target.forward_verifier_states(
-        mx.array(block_tokens, dtype=mx.uint32)[None],
-        target_cache,
-        layer_ids,
-    )
-    if profile is not None:
-        mx.eval(norm_hidden_states)
-    add_profile_elapsed(profile, "verify_state_time_s", state_start)
-
-    argmax_start = profile_start(profile)
-    posterior_tokens = target.lm_head_argmax(norm_hidden_states)
-    mx.eval(posterior_tokens)
-    add_profile_elapsed(profile, "verify_argmax_time_s", argmax_start)
-
-    prefix_start = profile_start(profile)
-    posterior = posterior_tokens[0].tolist()
-    matched = longest_prefix_match(block_tokens[1:], posterior[:-1])
-    accepted_inputs = matched + 1
-    add_profile_elapsed(profile, "verify_prefix_time_s", prefix_start)
-
-    if accepted_inputs < draft_block_size:
-        rollback_start = profile_start(profile)
-        target.rewind_kv_caches(target_cache, draft_block_size - accepted_inputs)
-        add_profile_elapsed(profile, "verify_rollback_time_s", rollback_start)
-
-    return accepted_inputs, posterior[matched], verifier_hidden[:, :accepted_inputs, :]
-
-
-def verify_block_chunked(
-    target: LoadedTargetModel,
-    target_cache: list[Any],
-    block_tokens: list[int],
-    draft_block_size: int,
-    temperature: float,
-    layer_ids: list[int],
-    verify_chunk_size: int,
-) -> tuple[int, int, mx.array]:
-    verified_hidden_chunks: list[mx.array] = []
-    cursor = 0
-
-    while cursor < draft_block_size:
-        chunk_end = min(cursor + verify_chunk_size, draft_block_size)
-        chunk_tokens = block_tokens[cursor:chunk_end]
-
-        chunk_logits, chunk_hidden = target.forward_with_hidden_states(
-            mx.array(chunk_tokens, dtype=mx.uint32)[None],
-            target_cache,
-            layer_ids,
+    if reject_target_row is not None:
+        bonus = sample_residual(
+            reject_target_row,
+            p_draft[:, accepted, :],
+            key=bonus_key,
         )
-        posterior_tokens = sample_tokens(chunk_logits, temperature)
-        mx.eval(posterior_tokens, chunk_hidden)
-        posterior_chunk = posterior_tokens[0].tolist()
-
-        max_compare = min(len(chunk_tokens), draft_block_size - cursor - 1)
-        local_matches = 0
-        while local_matches < max_compare:
-            if posterior_chunk[local_matches] != block_tokens[cursor + local_matches + 1]:
-                break
-            local_matches += 1
-
-        if local_matches == max_compare and chunk_end < draft_block_size:
-            verified_hidden_chunks.append(chunk_hidden)
-            cursor = chunk_end
-            continue
-
-        if local_matches == max_compare and chunk_end == draft_block_size:
-            verified_hidden_chunks.append(chunk_hidden)
-            return (
-                draft_block_size,
-                posterior_chunk[-1],
-                mx.concatenate(verified_hidden_chunks, axis=1),
-            )
-
-        accepted_local_inputs = local_matches + 1
-        target.rewind_kv_caches(target_cache, len(chunk_tokens))
-        replay_hidden = target.forward_with_hidden_states(
-            mx.array(chunk_tokens[:accepted_local_inputs], dtype=mx.uint32)[None],
-            target_cache,
-            layer_ids,
-        )[1]
-        mx.eval(replay_hidden)
-        verified_hidden_chunks.append(replay_hidden)
-        return (
-            cursor + accepted_local_inputs,
-            posterior_chunk[local_matches],
-            mx.concatenate(verified_hidden_chunks, axis=1),
+    else:
+        last_probs = logits_to_probs(
+            target.lm_head_logits(norm_hidden[:, num_draft : num_draft + 1, :]),
+            temperature,
         )
-
-    raise RuntimeError("Chunked verifier reached an impossible state.")
+        bonus = sample_from_probs(last_probs[:, -1, :], key=bonus_key)
+    mx.eval(bonus)
+    return accepted, int(bonus.item())
 
 
 def dspark_generate_stream(
@@ -323,35 +291,58 @@ def dspark_generate_stream(
     temperature: float,
     stop_token_ids: set[int],
     layer_ids: list[int],
-    speculative_tokens: int | None,
-    verify_mode: str,
-    verify_chunk_size: int,
+    speculative_tokens: int | None = None,
+    confidence_threshold: float = 0.0,
+    verify_mode: str = "full",
+    verify_chunk_size: int = 4,
+    seed: int | None = None,
     profile: bool = False,
+    trace_hook: TraceHook | None = None,
 ) -> Iterator[DSparkRuntimeEvent]:
+    if verify_mode not in VERIFY_MODES:
+        raise ValueError(
+            f"verify_mode must be one of {VERIFY_MODES}, got {verify_mode!r}."
+        )
+    if not 0.0 <= confidence_threshold <= 1.0:
+        raise ValueError(
+            f"confidence_threshold must be in [0, 1], got {confidence_threshold}."
+        )
+
     target_cache = target.make_cache()
     draft_cache = draft.make_cache()
+    keys = KeySequence(seed)
     profile_times: dict[str, float] | None = {} if profile else None
-    total_max_tokens = int(prompt_tokens.shape[0]) + max_new_tokens
     prompt_len = int(prompt_tokens.shape[0])
+    total_max_tokens = prompt_len + max_new_tokens
+    block_size = draft.block_size
     if speculative_tokens is None:
-        block_size = draft.block_size
+        proposal_cap = block_size
     else:
-        block_size = max(1, min(speculative_tokens, draft.block_size))
+        proposal_cap = max(1, min(speculative_tokens, block_size))
+    greedy = temperature < GREEDY_TEMP_EPS
 
-    sync_start = time.perf_counter()
-    logits, target_hidden = target.forward_with_hidden_states(
+    # ---- prefill: one target forward over the prompt; sample the first token
+    prefill_start = time.perf_counter()
+    norm_hidden, ctx_taps = target.forward_verifier_states(
         prompt_tokens[None],
         target_cache,
         layer_ids,
     )
-    first_token = int(sample_tokens(logits[:, -1, :], temperature).item())
-    mx.eval(logits, target_hidden)
-    prefill_time = time.perf_counter() - sync_start
+    first_logits = target.lm_head_logits(norm_hidden[:, -1:, :])
+    first_token_arr = sample_from_logits(
+        first_logits[:, -1, :], temperature, key=keys.next()
+    )
+    mx.eval(first_token_arr)
+    first_token = int(first_token_arr.item())
+    prefill_time = time.perf_counter() - prefill_start
 
     output_tokens = prompt_tokens.tolist() + [first_token]
     start = prompt_len
     streamed_len = prompt_len
     acceptance_lengths: list[int] = []
+    proposal_lengths: list[int] = []
+    accepted_draft_lengths: list[int] = []
+    finished = first_token in stop_token_ids
 
     if max_new_tokens > 0:
         yield DSparkRuntimeEvent(
@@ -361,109 +352,146 @@ def dspark_generate_stream(
         streamed_len = len(output_tokens)
 
     decode_start = time.perf_counter()
-    while start < total_max_tokens:
-        draft_start = profile_start(profile_times)
-        block_tokens = [output_tokens[start]] + [draft.mask_token_id] * (block_size - 1)
-        block_input = mx.array(block_tokens, dtype=mx.uint32)[None]
-        noise_embedding = target.embed_tokens(block_input)
+    round_idx = 0
+    while not finished and start < total_max_tokens:
+        anchor_token = output_tokens[start]
 
-        draft_hidden = draft(
-            noise_embedding=noise_embedding,
-            target_hidden=target_hidden,
-            cache=draft_cache,
+        # ---- draft: parallel block forward + serial Markov sampling ----
+        draft_start = profile_start(profile_times)
+        drafted, corrected_logits, confidence_logits = draft_block(
+            draft=draft,
+            anchor_token=anchor_token,
+            ctx_taps=ctx_taps,
+            draft_cache=draft_cache,
+            temperature=temperature,
+            keys=keys,
         )
-        draft_logits = target.lm_head_logits(draft_hidden[:, 1:, :])
-        drafted_tokens = sample_tokens(draft_logits, temperature)
-        mx.eval(drafted_tokens)
-        trim_draft_cache(draft_cache, block_size)
-        drafted_suffix = drafted_tokens[0].tolist()
-        block_tokens[1:] = drafted_suffix[: block_size - 1]
+        proposal_len = confident_prefix_length(
+            confidence_logits, block_size, confidence_threshold
+        )
+        proposal_len = min(proposal_len, proposal_cap)
         add_profile_elapsed(profile_times, "draft_time_s", draft_start)
 
+        # ---- verify: one target forward over [anchor, x_1..x_l] ----
         verify_start = profile_start(profile_times)
-        if verify_mode == "stream":
-            accepted_inputs, posterior_token, verifier_hidden = verify_block_stream(
-                target=target,
-                target_cache=target_cache,
-                block_tokens=block_tokens,
-                temperature=temperature,
-                layer_ids=layer_ids,
-            )
-        elif verify_mode == "chunked":
-            accepted_inputs, posterior_token, verifier_hidden = verify_block_chunked(
-                target=target,
-                target_cache=target_cache,
-                block_tokens=block_tokens,
-                draft_block_size=block_size,
-                temperature=temperature,
-                layer_ids=layer_ids,
-                verify_chunk_size=verify_chunk_size,
-            )
-        elif verify_mode == "parallel-lazy-logits":
-            accepted_inputs, posterior_token, verifier_hidden = (
-                verify_block_parallel_lazy_logits(
-                    target=target,
-                    target_cache=target_cache,
-                    block_tokens=block_tokens,
-                    draft_block_size=block_size,
-                    temperature=temperature,
-                    layer_ids=layer_ids,
-                    logit_chunk_size=verify_chunk_size,
-                    profile=profile_times,
-                )
-            )
-        elif verify_mode == "parallel-greedy-argmax":
-            accepted_inputs, posterior_token, verifier_hidden = (
-                verify_block_parallel_greedy_argmax(
-                    target=target,
-                    target_cache=target_cache,
-                    block_tokens=block_tokens,
-                    draft_block_size=block_size,
-                    temperature=temperature,
-                    layer_ids=layer_ids,
-                    profile=profile_times,
-                )
-            )
-        else:
-            accepted_inputs, posterior_token, verifier_hidden = verify_block_parallel_replay(
-                target=target,
-                target_cache=target_cache,
-                block_tokens=block_tokens,
-                draft_block_size=block_size,
-                temperature=temperature,
-                layer_ids=layer_ids,
-                profile=profile_times,
-            )
-        acceptance_lengths.append(accepted_inputs)
+        verify_tokens = [anchor_token] + drafted[:proposal_len]
+        verify_inputs = mx.array(verify_tokens, dtype=mx.uint32)[None]
+        accept_key = keys.next()
+        verify_logits: mx.array | None = None
+        verify_norm_hidden: mx.array | None = None
+        p_target: mx.array | None = None
+        p_draft: mx.array | None = None
 
-        target_hidden = verifier_hidden[:, :accepted_inputs, :]
-        hidden_start = profile_start(profile_times)
-        if profile_times is not None:
-            mx.eval(target_hidden)
-        add_profile_elapsed(profile_times, "verify_target_hidden_time_s", hidden_start)
+        if verify_mode == "lazy-logits" and proposal_len > 0:
+            verify_norm_hidden, verifier_taps = target.forward_verifier_states(
+                verify_inputs, target_cache, layer_ids
+            )
+            if greedy:
+                accepted, bonus_token = verify_lazy_greedy(
+                    target, verify_norm_hidden, drafted[:proposal_len], verify_chunk_size
+                )
+            else:
+                p_draft = logits_to_probs(
+                    corrected_logits[:, :proposal_len, :], temperature
+                )
+                accepted, bonus_token = verify_lazy_accept(
+                    target,
+                    verify_norm_hidden,
+                    drafted[:proposal_len],
+                    p_draft,
+                    temperature,
+                    accept_key,
+                    verify_chunk_size,
+                )
+        else:
+            verify_logits, verifier_taps = target.forward_with_hidden_states(
+                verify_inputs, target_cache, layer_ids
+            )
+            if greedy:
+                posterior = mx.argmax(verify_logits[0], axis=-1)
+                mx.eval(posterior)
+                accepted, bonus_token = verify_greedy_from_posterior(
+                    drafted[:proposal_len],
+                    [int(token) for token in posterior.tolist()],
+                )
+            else:
+                p_target = logits_to_probs(verify_logits, temperature)
+                if proposal_len > 0:
+                    p_draft = logits_to_probs(
+                        corrected_logits[:, :proposal_len, :], temperature
+                    )
+                accepted, bonus_token = speculative_accept(
+                    drafted[:proposal_len],
+                    p_draft,
+                    p_target,
+                    temperature,
+                    key=accept_key,
+                )
+
+        # ---- stop-token truncation inside the accepted block ----
+        # (reference verify_draft_tokens: the first stop token among the
+        # accepted drafts truncates the commit there and drops the bonus).
+        accepted_effective = accepted
+        terminated_by_stop_token = False
+        if stop_token_ids and accepted > 0:
+            for idx, token in enumerate(verify_tokens[1 : accepted + 1]):
+                if token in stop_token_ids:
+                    accepted_effective = idx + 1
+                    terminated_by_stop_token = True
+                    break
+
+        # ---- commit + target-cache rollback to the committed length ----
+        if terminated_by_stop_token:
+            committed = verify_tokens[1 : accepted_effective + 1]
+            trim = (proposal_len + 1) - accepted_effective
+            acceptance_lengths.append(accepted_effective)
+            proposal_lengths.append(accepted_effective)
+            accepted_draft_lengths.append(accepted_effective)
+            finished = True
+        else:
+            committed = verify_tokens[1 : accepted + 1] + [bonus_token]
+            trim = proposal_len - accepted
+            acceptance_lengths.append(accepted + 1)
+            proposal_lengths.append(proposal_len)
+            accepted_draft_lengths.append(accepted)
+            # Next-round ctx: verify-pass taps sliced to accepted + 1.
+            ctx_taps = verifier_taps[:, : accepted + 1, :]
+            if bonus_token in stop_token_ids:
+                finished = True
+        if trim > 0:
+            target.rewind_kv_caches(target_cache, trim)
+
+        output_tokens.extend(committed)
+        start += len(committed)
         add_profile_elapsed(profile_times, "verify_time_s", verify_start)
 
+        if trace_hook is not None:
+            _emit_trace(
+                trace_hook=trace_hook,
+                target=target,
+                round_idx=round_idx,
+                anchor_token=anchor_token,
+                drafted=drafted,
+                proposal_len=proposal_len,
+                corrected_logits=corrected_logits,
+                confidence_logits=confidence_logits,
+                verify_logits=verify_logits,
+                verify_norm_hidden=verify_norm_hidden,
+                p_target=p_target,
+                p_draft=p_draft,
+                temperature=temperature,
+                accepted=accepted,
+                accepted_effective=accepted_effective,
+                bonus_token=None if terminated_by_stop_token else bonus_token,
+                committed=committed,
+                terminated_by_stop_token=terminated_by_stop_token,
+            )
+        round_idx += 1
+
         bookkeeping_start = profile_start(profile_times)
-        output_tokens = output_tokens[:start]
-        output_tokens.extend(block_tokens[:accepted_inputs])
-        output_tokens.append(posterior_token)
-        start += accepted_inputs
-        add_profile_elapsed(
-            profile_times,
-            "bookkeeping_time_s",
-            bookkeeping_start,
-        )
-
-        stop_idx = stop_position(output_tokens, prompt_len, stop_token_ids)
-        finished = False
-        if stop_idx is not None:
-            output_tokens = output_tokens[: stop_idx + 1]
-            finished = True
-
         if len(output_tokens) > total_max_tokens:
             output_tokens = output_tokens[:total_max_tokens]
             finished = True
-
         token_ids = output_tokens[streamed_len:]
         if token_ids:
             yield DSparkRuntimeEvent(
@@ -471,9 +499,7 @@ def dspark_generate_stream(
                 output_tokens=list(output_tokens),
             )
             streamed_len = len(output_tokens)
-
-        if finished:
-            break
+        add_profile_elapsed(profile_times, "bookkeeping_time_s", bookkeeping_start)
 
     decode_time = time.perf_counter() - decode_start
     output_tokens = output_tokens[:total_max_tokens]
@@ -489,11 +515,17 @@ def dspark_generate_stream(
         "prompt_tps": prompt_len / max(prefill_time, 1e-9),
         "generation_tps": generated_tokens / max(decode_time, 1e-9),
         "end_to_end_tps": generated_tokens / max(total_time, 1e-9),
+        # Reference semantics: tokens committed per verify round
+        # (accepted drafts + bonus); tau = mean of these.
         "avg_acceptance_length": sum(acceptance_lengths) / max(len(acceptance_lengths), 1),
         "acceptance_lengths": acceptance_lengths,
+        "proposal_lengths": proposal_lengths,
+        "accepted_draft_lengths": accepted_draft_lengths,
+        "confidence_threshold": confidence_threshold,
+        "verify_mode": verify_mode,
         "peak_memory_gb": peak_memory_gb(),
         "target_cache_summary": target.cache_summary(target_cache),
-        "speculative_tokens": block_size,
+        "speculative_tokens": proposal_cap,
     }
     if profile_times is not None:
         profiled_time = sum(
@@ -513,6 +545,68 @@ def dspark_generate_stream(
     )
 
 
+def _emit_trace(
+    *,
+    trace_hook: TraceHook,
+    target: LoadedTargetModel,
+    round_idx: int,
+    anchor_token: int,
+    drafted: list[int],
+    proposal_len: int,
+    corrected_logits: mx.array,
+    confidence_logits: mx.array | None,
+    verify_logits: mx.array | None,
+    verify_norm_hidden: mx.array | None,
+    p_target: mx.array | None,
+    p_draft: mx.array | None,
+    temperature: float,
+    accepted: int,
+    accepted_effective: int,
+    bonus_token: int | None,
+    committed: list[int],
+    terminated_by_stop_token: bool,
+) -> None:
+    """Per-round trace record for the U5 golden-trace comparison.
+
+    Fields: draft tokens (full block), proposal length after confidence
+    pruning, draft/target probabilities at the drafted positions, confidence
+    logits, accepted length, bonus token, committed tokens. Probability
+    gathers force evaluation, so tracing costs a little extra sync per round.
+    """
+    draft_probs_at: list[float] = []
+    target_probs_at: list[float] = []
+    if proposal_len > 0:
+        token_arr = mx.array(drafted[:proposal_len], dtype=mx.uint32)[None]
+        if p_draft is None:
+            p_draft = logits_to_probs(corrected_logits[:, :proposal_len, :], temperature)
+        draft_probs_at = gather_token_probs(p_draft, token_arr)[0].tolist()
+        if p_target is None:
+            if verify_logits is None:
+                assert verify_norm_hidden is not None
+                verify_logits = target.lm_head_logits(verify_norm_hidden)
+            p_target = logits_to_probs(verify_logits, temperature)
+        target_probs_at = gather_token_probs(p_target[:, :-1, :], token_arr)[0].tolist()
+    trace_hook(
+        {
+            "round": round_idx,
+            "anchor_token": anchor_token,
+            "draft_tokens": list(drafted),
+            "proposal_len": proposal_len,
+            "draft_probs_at_tokens": draft_probs_at,
+            "target_probs_at_tokens": target_probs_at,
+            "confidence_logits": (
+                confidence_logits[0].tolist() if confidence_logits is not None else None
+            ),
+            "accepted_draft_tokens": (
+                accepted_effective if terminated_by_stop_token else accepted
+            ),
+            "bonus_token": bonus_token,
+            "committed_tokens": list(committed),
+            "terminated_by_stop_token": terminated_by_stop_token,
+        }
+    )
+
+
 def dspark_generate(
     target: LoadedTargetModel,
     draft: DSparkDraftModel,
@@ -521,10 +615,13 @@ def dspark_generate(
     temperature: float,
     stop_token_ids: set[int],
     layer_ids: list[int],
-    speculative_tokens: int | None,
-    verify_mode: str,
-    verify_chunk_size: int,
+    speculative_tokens: int | None = None,
+    confidence_threshold: float = 0.0,
+    verify_mode: str = "full",
+    verify_chunk_size: int = 4,
+    seed: int | None = None,
     profile: bool = False,
+    trace_hook: TraceHook | None = None,
 ) -> tuple[list[int], dict[str, Any]]:
     final_event: DSparkRuntimeEvent | None = None
     for event in dspark_generate_stream(
@@ -536,9 +633,12 @@ def dspark_generate(
         stop_token_ids=stop_token_ids,
         layer_ids=layer_ids,
         speculative_tokens=speculative_tokens,
+        confidence_threshold=confidence_threshold,
         verify_mode=verify_mode,
         verify_chunk_size=verify_chunk_size,
+        seed=seed,
         profile=profile,
+        trace_hook=trace_hook,
     ):
         if event.finished:
             final_event = event

@@ -22,16 +22,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--temperature", type=float, default=0.0)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--speculative-tokens", type=int, default=None)
+    parser.add_argument("--confidence-threshold", type=float, default=0.0)
     parser.add_argument(
         "--verify-mode",
-        choices=[
-            "stream",
-            "chunked",
-            "parallel-replay",
-            "parallel-lazy-logits",
-            "parallel-greedy-argmax",
-        ],
-        default="parallel-replay",
+        choices=["full", "lazy-logits"],
+        default="full",
     )
     parser.add_argument("--verify-chunk-size", type=int, default=4)
     parser.add_argument("--max-turns", type=int, default=6)
@@ -97,6 +92,7 @@ def main() -> None:
                 prompt,
                 max_new_tokens=args.max_new_tokens,
                 temperature=args.temperature,
+                confidence_threshold=args.confidence_threshold,
                 speculative_tokens=args.speculative_tokens,
                 verify_mode=args.verify_mode,
                 verify_chunk_size=args.verify_chunk_size,
@@ -118,6 +114,7 @@ def main() -> None:
                 prompt,
                 max_new_tokens=args.max_new_tokens,
                 temperature=args.temperature,
+                confidence_threshold=args.confidence_threshold,
                 speculative_tokens=args.speculative_tokens,
                 verify_mode=args.verify_mode,
                 verify_chunk_size=args.verify_chunk_size,

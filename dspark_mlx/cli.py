@@ -79,19 +79,23 @@ def parse_args() -> argparse.Namespace:
         ),
     )
     parser.add_argument(
-        "--verify-mode",
-        choices=[
-            "stream",
-            "chunked",
-            "parallel-replay",
-            "parallel-lazy-logits",
-            "parallel-greedy-argmax",
-        ],
-        default="parallel-replay",
+        "--confidence-threshold",
+        type=float,
+        default=0.0,
         help=(
-            "Verifier strategy. All options are exact. 'parallel-greedy-argmax' "
-            "only supports temperature=0. 'parallel-lazy-logits' keeps exact "
-            "prefix checks but computes verifier logits in chunks."
+            "Static confidence-pruning threshold: verify the drafted prefix up "
+            "to the first position with sigmoid(confidence) < threshold. "
+            "0.0 verifies the full block."
+        ),
+    )
+    parser.add_argument(
+        "--verify-mode",
+        choices=["full", "lazy-logits"],
+        default="full",
+        help=(
+            "Verifier strategy. Both are exact (distribution-preserving "
+            "rejection sampling). 'lazy-logits' computes verifier logits in "
+            "chunks with early exit past the first rejection."
         ),
     )
     parser.add_argument("--verify-chunk-size", type=int, default=4)
@@ -201,7 +205,8 @@ def main() -> None:
         f"[run] prompt_tokens={prompt_tokens.shape[0]} "
         f"draft_block_size={runner.draft.block_size} "
         f"speculative_tokens={effective_speculative_tokens} "
-        f"max_new_tokens={args.max_new_tokens} temperature={args.temperature}"
+        f"max_new_tokens={args.max_new_tokens} temperature={args.temperature} "
+        f"confidence_threshold={args.confidence_threshold}"
     )
     if args.warmup_runs == 0:
         log(
@@ -224,9 +229,11 @@ def main() -> None:
             prompt_tokens=prompt_tokens,
             max_new_tokens=warmup_max_new_tokens,
             temperature=args.temperature,
+            confidence_threshold=args.confidence_threshold,
             speculative_tokens=args.speculative_tokens,
             verify_mode=args.verify_mode,
             verify_chunk_size=args.verify_chunk_size,
+            seed=args.seed,
             reset_peak_memory=False,
         )
         log(
@@ -241,9 +248,11 @@ def main() -> None:
             prompt_tokens=prompt_tokens,
             max_new_tokens=args.max_new_tokens,
             temperature=args.temperature,
+            confidence_threshold=args.confidence_threshold,
             speculative_tokens=args.speculative_tokens,
             verify_mode=args.verify_mode,
             verify_chunk_size=args.verify_chunk_size,
+            seed=args.seed,
             profile=args.profile,
         ):
             if event.finished:
@@ -266,9 +275,11 @@ def main() -> None:
             prompt_tokens=prompt_tokens,
             max_new_tokens=args.max_new_tokens,
             temperature=args.temperature,
+            confidence_threshold=args.confidence_threshold,
             speculative_tokens=args.speculative_tokens,
             verify_mode=args.verify_mode,
             verify_chunk_size=args.verify_chunk_size,
+            seed=args.seed,
             profile=args.profile,
         )
     metrics = result.metrics
@@ -286,7 +297,8 @@ def main() -> None:
         )
     log(f"Speculative tokens:       {metrics['speculative_tokens']}")
     log(f"Verify mode:              {args.verify_mode}")
-    if args.verify_mode in {"chunked", "parallel-lazy-logits"}:
+    log(f"Confidence threshold:     {args.confidence_threshold}")
+    if args.verify_mode == "lazy-logits":
         log(f"Verify chunk size:        {args.verify_chunk_size}")
     log(f"Prompt tokens:            {metrics['num_input_tokens']}")
     log(f"Generated tokens:         {metrics['num_output_tokens']}")

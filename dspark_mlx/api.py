@@ -81,12 +81,15 @@ class DSparkGenerator:
         prompt_tokens: mx.array,
         max_new_tokens: int = 256,
         temperature: float = 0.0,
+        confidence_threshold: float = 0.0,
         speculative_tokens: int | None = None,
-        verify_mode: str = "parallel-replay",
+        verify_mode: str = "full",
         verify_chunk_size: int = 4,
+        seed: int | None = None,
         reset_peak_memory: bool = True,
         skip_special_tokens: bool = False,
         profile: bool = False,
+        trace_hook=None,
     ) -> DSparkResult:
         with wired_limit(self.target.model):
             if reset_peak_memory:
@@ -100,9 +103,12 @@ class DSparkGenerator:
                 stop_token_ids=self.target.stop_token_ids(),
                 layer_ids=self.draft.target_layer_ids,
                 speculative_tokens=speculative_tokens,
+                confidence_threshold=confidence_threshold,
                 verify_mode=verify_mode,
                 verify_chunk_size=verify_chunk_size,
+                seed=seed,
                 profile=profile,
+                trace_hook=trace_hook,
             )
 
         generated_tokens = output_tokens[metrics["num_input_tokens"] :]
@@ -122,12 +128,15 @@ class DSparkGenerator:
         prompt_tokens: mx.array,
         max_new_tokens: int = 256,
         temperature: float = 0.0,
+        confidence_threshold: float = 0.0,
         speculative_tokens: int | None = None,
-        verify_mode: str = "parallel-replay",
+        verify_mode: str = "full",
         verify_chunk_size: int = 4,
+        seed: int | None = None,
         reset_peak_memory: bool = True,
         skip_special_tokens: bool = False,
         profile: bool = False,
+        trace_hook=None,
     ) -> Iterator[DSparkStreamEvent]:
         prompt_len = int(prompt_tokens.shape[0])
         decoded_text = ""
@@ -143,9 +152,12 @@ class DSparkGenerator:
                 stop_token_ids=self.target.stop_token_ids(),
                 layer_ids=self.draft.target_layer_ids,
                 speculative_tokens=speculative_tokens,
+                confidence_threshold=confidence_threshold,
                 verify_mode=verify_mode,
                 verify_chunk_size=verify_chunk_size,
+                seed=seed,
                 profile=profile,
+                trace_hook=trace_hook,
             ):
                 generated_tokens = event.output_tokens[prompt_len:]
                 text = self.target.tokenizer.decode(
@@ -172,23 +184,29 @@ class DSparkGenerator:
         prompt_text: str,
         max_new_tokens: int = 256,
         temperature: float = 0.0,
+        confidence_threshold: float = 0.0,
         speculative_tokens: int | None = None,
-        verify_mode: str = "parallel-replay",
+        verify_mode: str = "full",
         verify_chunk_size: int = 4,
+        seed: int | None = None,
         reset_peak_memory: bool = True,
         skip_special_tokens: bool = False,
         profile: bool = False,
+        trace_hook=None,
     ) -> DSparkResult:
         return self.generate_from_tokens(
             prompt_tokens=self.encode_prompt(prompt_text),
             max_new_tokens=max_new_tokens,
             temperature=temperature,
+            confidence_threshold=confidence_threshold,
             speculative_tokens=speculative_tokens,
             verify_mode=verify_mode,
             verify_chunk_size=verify_chunk_size,
+            seed=seed,
             reset_peak_memory=reset_peak_memory,
             skip_special_tokens=skip_special_tokens,
             profile=profile,
+            trace_hook=trace_hook,
         )
 
     def stream(
@@ -196,21 +214,27 @@ class DSparkGenerator:
         prompt_text: str,
         max_new_tokens: int = 256,
         temperature: float = 0.0,
+        confidence_threshold: float = 0.0,
         speculative_tokens: int | None = None,
-        verify_mode: str = "parallel-replay",
+        verify_mode: str = "full",
         verify_chunk_size: int = 4,
+        seed: int | None = None,
         reset_peak_memory: bool = True,
         skip_special_tokens: bool = False,
         profile: bool = False,
+        trace_hook=None,
     ) -> Iterator[DSparkStreamEvent]:
         return self.stream_from_tokens(
             prompt_tokens=self.encode_prompt(prompt_text),
             max_new_tokens=max_new_tokens,
             temperature=temperature,
+            confidence_threshold=confidence_threshold,
             speculative_tokens=speculative_tokens,
             verify_mode=verify_mode,
             verify_chunk_size=verify_chunk_size,
+            seed=seed,
             reset_peak_memory=reset_peak_memory,
             skip_special_tokens=skip_special_tokens,
             profile=profile,
+            trace_hook=trace_hook,
         )

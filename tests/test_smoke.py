@@ -103,7 +103,7 @@ def test_cli_help_runs(module_name):
     assert "usage" in result.stdout.lower()
 
 
-def test_cli_verify_mode_choices_default_to_exact_replay():
+def test_cli_verify_mode_defaults_to_full_lossless():
     from dspark_mlx import chat_cli, cli
 
     saved_argv = sys.argv
@@ -111,7 +111,8 @@ def test_cli_verify_mode_choices_default_to_exact_replay():
         for module in (cli, chat_cli):
             sys.argv = [module.__name__]
             args = module.parse_args()
-            assert args.verify_mode == "parallel-replay"
+            assert args.verify_mode == "full"
+            assert args.confidence_threshold == 0.0
     finally:
         sys.argv = saved_argv
 

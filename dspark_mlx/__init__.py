@@ -5,6 +5,14 @@ from .api import DSparkGenerator, DSparkResult, DSparkStreamEvent
 from .draft import DSparkDraftModel, load_draft_model
 from .heads import ConfidenceHead, MarkovHead
 from .runtime import dspark_generate, dspark_generate_stream, longest_prefix_match, sample_tokens
+from .sampling import (
+    KeySequence,
+    logits_to_probs,
+    sample_from_logits,
+    sample_from_probs,
+    sample_residual,
+    speculative_accept,
+)
 
 __all__ = [
     "DSparkGenerator",
@@ -12,6 +20,7 @@ __all__ = [
     "DSparkStreamEvent",
     "DSparkDraftModel",
     "ConfidenceHead",
+    "KeySequence",
     "MarkovHead",
     "LoadedTargetModel",
     "adapter_for_model_type",
@@ -19,6 +28,11 @@ __all__ = [
     "dspark_generate_stream",
     "load_draft_model",
     "load_target_model",
+    "logits_to_probs",
     "longest_prefix_match",
+    "sample_from_logits",
+    "sample_from_probs",
+    "sample_residual",
     "sample_tokens",
+    "speculative_accept",
 ]
